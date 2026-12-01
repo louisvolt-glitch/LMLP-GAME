@@ -10,7 +10,7 @@
             if (/[?&]tele\b/.test(location.search) || /LMLP-TV/.test(navigator.userAgent)) {
                 document.documentElement.classList.add('tele-appli');
                 document.write('<style>html.tele-appli,html.tele-appli body{background:#050a16!important}'
-                    + 'html.tele-appli body:not(.tv-direct)>*:not(#tele-root){display:none!important}'
+                    + 'html.tele-appli body:not(.tv-direct)>*:not(#tele-root):not([id^="tv-"]){display:none!important}'
                     + 'html.tele-appli body:not(.tv-pret)::after{content:"\\1F4FA  Chargement de l\\2019\\E9 cran t\\E9 l\\E9 \\2026";position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#050a16;color:#67e8f9;font:700 30px system-ui,sans-serif;z-index:2}'
                     + 'html.tele-appli #tele-root .tv-barre{backdrop-filter:none!important}</style>');
             }
