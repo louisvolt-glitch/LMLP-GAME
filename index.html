@@ -4,6 +4,18 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Poste de Commandement — Salle d'Opérations</title>
+    <script>
+        // App Google TV (ou ?tele) : on cache tout de suite l'accueil du site et on affiche un écran de chargement
+        try {
+            if (/[?&]tele\b/.test(location.search) || /LMLP-TV/.test(navigator.userAgent)) {
+                document.documentElement.classList.add('tele-appli');
+                document.write('<style>html.tele-appli,html.tele-appli body{background:#050a16!important}'
+                    + 'html.tele-appli body:not(.tv-direct)>*:not(#tele-root){display:none!important}'
+                    + 'html.tele-appli body:not(.tv-pret)::after{content:"\\1F4FA  Chargement de l\\2019\\E9 cran t\\E9 l\\E9 \\2026";position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#050a16;color:#67e8f9;font:700 30px system-ui,sans-serif;z-index:2}'
+                    + 'html.tele-appli #tele-root .tv-barre{backdrop-filter:none!important}</style>');
+            }
+        } catch (e) {}
+    </script>
     <!-- Tailwind : feuille compilée (styles/tailwind.css, produite par outils/compiler-styles.js) chargée plus bas, après les styles de la page.
          Pour comparer avec l'ancien script en ligne, ajoutez ?cdn à l'adresse de la page. -->
     <script>
@@ -288,6 +300,7 @@
     <script src="./modes/expedition-3d.js"></script>
     <script src="./modes/dictionnaire-mots.js"></script>
     <script src="./modes/dictionnaire.js"></script>
+    <script src="./modes/tele.js"></script>
     <script src="./modes/dessin.js"></script>
     <script src="./modes/desamorcage.js"></script>
 
@@ -651,6 +664,10 @@ window.rejoindreSalonFirebase = function(codeSalon, callbackMiseAJour) {
                     <button onclick="joinRoom()" class="w-full bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold py-3.5 rounded-xl transition text-xs uppercase tracking-wider cursor-pointer">
                         Rejoindre
                     </button>
+                    <button onclick="devenirEcranTele()" class="w-full bg-transparent hover:bg-cyan-500/10 border border-cyan-500/40 text-cyan-300 font-semibold py-3 rounded-xl transition text-xs uppercase tracking-wider cursor-pointer">
+                        📺 Écran télé
+                    </button>
+                    <p class="text-[10px] text-slate-500 text-center leading-snug">Sur la télé : entrez seulement le code du salon puis « Écran télé ». La télé affiche le jeu en grand, tout le monde joue sur son téléphone.</p>
                 </div>
             </div>
         </div>
