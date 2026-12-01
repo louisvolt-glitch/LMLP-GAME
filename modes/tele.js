@@ -45,6 +45,7 @@ window.devenirEcranTele = function () {
 };
 function tvDemarrer(code) {
     TV.code = code; TV.id = 'tv' + Math.random().toString(36).slice(2, 8);
+    TV.sonDes = Date.now() + 2500; TV.sons = {}; TV.cpt = {};      // pas de rafale de sons à la connexion
     window.estTele = true;
     try { localStorage.setItem('lmlp-tele', code); localStorage.setItem('lmlp-tele-dernier', code); } catch (e) {}
     const presence = window.ref(window.db, 'salons/' + code + '/teles/' + TV.id);
@@ -106,10 +107,11 @@ function tvRendu() {
     const cm = document.getElementById('tv-code-mini'); if (cm) cm.textContent = TV.code;
     if (!d) { tvScene('ferme', () => `<div class="tv-centre"><div class="tv-gros">🛰️</div><h1>Salon fermé</h1><p>Le salon ${tvEsc(TV.code)} n’existe plus.</p><button class="tv-btn" onclick="quitterEcranTele()">Retour à l’accueil</button></div>`); return; }
     window.mchData = d;      // avatars utilisés par les révélations du moteur « manches »
-    if (d.status !== 'IN_GAME') { tvQuitterDirect(); tvSalon(d); return; }
+    if (d.status !== 'IN_GAME') { tvQuitterDirect(); try { tvSons(d); } catch (e) {} tvSalon(d); return; }
     const mode = d.selectedMode;
-    if (TV_DIRECT[mode]) { tvDirect(d, mode); return; }
+    if (TV_DIRECT[mode]) { tvDirect(d, mode); return; }      // ces jeux jouent déjà leurs propres sons
     tvQuitterDirect();
+    try { tvSons(d); } catch (e) {}
     try {
         if (mode === 'quiz') tvQuiz(d);
         else if (d.mancheGame && d.mancheGame.mode === mode && window.MANCHES_MODES && window.MANCHES_MODES[mode]) tvManches(d);
@@ -129,6 +131,7 @@ function tvTic() {
         const fin = +el.getAttribute('data-tv-fin'), s = Math.max(0, Math.ceil((fin - Date.now()) / 1000));
         const t = '⏱ ' + s + ' s'; if (el.textContent !== t) el.textContent = t;
         el.classList.toggle('tv-urgent', s <= 5);
+        if (s > 0 && s <= 10 && !document.body.classList.contains('tv-direct')) tvSonUnique('tic:' + fin + ':' + s, () => tvTicTac(s));
     });
 }
 
@@ -498,6 +501,155 @@ if (TV_APPLI) {
     const lancer = () => tvAccueil(true);
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', lancer); else lancer();
 }
+
+// =====================================================================
+//  SONS SUR LA TÉLÉ : la télé est le haut-parleur de la soirée (les téléphones se taisent quand elle est branchée)
+// =====================================================================
+function tvSonUnique(cle, jouer) {
+    TV.sons = TV.sons || {};
+    if (TV.sons[cle]) return; TV.sons[cle] = 1;
+    if (Date.now() < (TV.sonDes || 0)) return;
+    try { if (typeof jouer === 'function') jouer(); else if (typeof window.sfx === 'function') window.sfx(jouer); } catch (e) {}
+}
+function tvTicTac(s) {
+    if (typeof sysCtx !== 'function' || typeof sysNote !== 'function' || (typeof sysSon !== 'undefined' && !sysSon.on)) return;
+    const c = sysCtx(); if (!c) return;
+    sysNote(c, s <= 3 ? 1480 : 1180, 0, 0.06, 'square', s <= 3 ? 0.12 : 0.07);
+}
+// compteur qui monte (ou baisse) : un son à chaque changement
+function tvCompte(nom, v, sonPlus, sonMoins) {
+    TV.cpt = TV.cpt || {};
+    const avant = TV.cpt[nom]; TV.cpt[nom] = v;
+    if (avant == null || Date.now() < (TV.sonDes || 0)) return;
+    if (v > avant && sonPlus) window.sfx && window.sfx(sonPlus);
+    else if (v < avant && sonMoins) window.sfx && window.sfx(sonMoins);
+}
+function tvSons(d) {
+    const m = d.selectedMode, J = tvJoueurs(d), un = tvSonUnique;
+    if (d.status !== 'IN_GAME') {
+        tvCompte('salon-joueurs', J.length, 'sonar');
+        un('salon-mode:' + m, 'carte');
+        return;
+    }
+    if (m === 'quiz') {
+        const q = d.quizGame || {}, idx = q.currentIndex || 0, total = (d.settings && +d.settings.questionsCount) || 10, rep = q.currentRoundAnswers || {};
+        if (idx >= total) { un('quiz-fin', 'victoire'); return; }
+        un('quiz-q:' + idx, 'tour');
+        tvCompte('quiz-rep:' + idx, Object.keys(rep).length, 'clic');
+        if (J.length && J.every(p => rep[p.name])) un('quiz-corr:' + idx, 'carte');
+        return;
+    }
+    const mg = d.mancheGame;
+    if (mg && mg.mode === m) {
+        if (mg.status === 'FINISHED') { un('m-fin:' + mg.startedAt, 'victoire'); return; }
+        const k = mg.startedAt + ':' + mg.round;
+        if (mg.phase === 'REVEAL') un('m-rev:' + k, 'carte'); else { un('m-r:' + k, mg.round > 1 ? 'tour' : 'depart'); tvCompte('m-rep:' + k, Object.keys(((mg.answers || {})['r' + mg.round]) || {}).length, 'clic'); }
+        return;
+    }
+    const g = d.impostorGame && m === 'impostor' ? d.impostorGame
+        : m === 'petitsbac' ? d.bacGame : m === 'cine' ? d.cineGame : m === 'anomaly' ? d.anomalyGame : m === 'references' ? d.referencesGame : null;
+    if (m === 'impostor' && g) {
+        const k = g.startedAt + ':' + g.status;
+        if (g.status === 'WRITING') un('imp-t:' + k + ':' + g.currentRound + ':' + (g.currentTurnIndex || 0), 'tour');
+        else if (g.status === 'DISCUSSION') un('imp:' + k, 'sonar');
+        else if (g.status === 'VOTE' || g.status === 'GUESS') un('imp:' + k, 'alarme');
+        else if (g.status === 'SUMMARY') { un('imp:' + k, 'sas'); setTimeout(() => un('imp-v:' + k, 'victoire'), 1600); }
+        tvCompte('imp-votes:' + k, Object.keys(g.votes || {}).length, 'clic');
+    } else if (m === 'petitsbac' && g) {
+        const R = g.currentRound;
+        if (g.status === 'FINISHED') un('bac-fin:' + g.startedAt, 'victoire');
+        else if (g.status === 'PLAYING') { un('bac-p:' + g.startedAt + ':' + R, 'depart'); tvCompte('bac-rep:' + R, Object.keys(((g.answers || {})[R]) || {}).length, 'clic'); if (g.stopCalled === R) un('bac-stop:' + R, 'alarme'); }
+        else if (g.status === 'VOTING') un('bac-v:' + g.startedAt + ':' + R, 'sonar');
+        else if (g.status === 'ROUND_SCORES') un('bac-s:' + g.startedAt + ':' + R, 'carte');
+    } else if (m === 'cine' && g) {
+        const R = g.currentRound || 0, st = g.playerStatus || {};
+        if (g.status === 'FINISHED') un('cine-fin', 'victoire');
+        else { un('cine-r:' + R, 'tour'); tvCompte('cine-ok:' + R, Object.values(st).filter(x => x && x.solved).length, 'touche'); tvCompte('cine-ko:' + R, Object.values(st).filter(x => x && x.timedOut).length, 'rate'); if (g.status === 'ROUND_OVER') un('cine-o:' + R, 'carte'); }
+    } else if (m === 'anomaly' && g) {
+        const pr = Object.values(g.progress || {});
+        if (g.status === 'FINISHED') un('ano-fin:' + g.startedAt, 'victoire');
+        tvCompte('ano-etapes', pr.reduce((a, x) => a + (x.stage || 0), 0), 'touche', 'rate');
+        tvCompte('ano-sortis', pr.filter(x => x.done).length, 'victoire');
+    } else if (m === 'references' && g) {
+        const pr = Object.values(g.progress || {});
+        if (g.status === 'FINISHED') un('ref-fin:' + g.startedAt, 'victoire');
+        tvCompte('ref-trouve', pr.reduce((a, x) => a + (x.found || 0), 0), 'touche');
+        tvCompte('ref-vies', pr.reduce((a, x) => a + (x.lives == null ? 3 : x.lives), 0), null, 'rate');
+    } else if (m === 'geoguessr') {
+        const r = Number(d.currentRound) || 0, total = Number(d.settings && (d.settings.geoRounds || d.settings.rounds)) || tvArr(d.activeLocations).length || 5;
+        const gs = (d.geoGame && d.geoGame.guesses) || {}, fait = n => gs[n] && gs[n].submitted && (gs[n].round == null || gs[n].round === r);
+        if (r >= total) { un('geo-fin', 'victoire'); return; }
+        un('geo-r:' + r, 'warp');
+        tvCompte('geo-rep:' + r, J.filter(p => fait(p.name)).length, 'clic');
+        if (J.length && J.every(p => fait(p.name))) un('geo-res:' + r, 'carte');
+    }
+}
+
+// =====================================================================
+//  CÔTÉ TÉLÉPHONES : quand une télé est branchée sur le salon
+//   - les sons du jeu sortent de la télé (les téléphones gardent seulement leurs petits sons de bouton) ;
+//   - pendant les révélations, le téléphone affiche « 📺 Regardez la télé » au lieu de répéter l'écran.
+// =====================================================================
+window.sonSurTele = false;
+(function () {
+    try {
+        const P = HTMLMediaElement.prototype, jouer = P.play;
+        P.play = function () { try { if (window.sonSurTele && !this.hasAttribute('data-perso')) this.muted = true; } catch (e) {} return jouer.apply(this, arguments); };
+    } catch (e) {}
+})();
+const TV_REV = {
+    manches: { si: d => d.mancheGame.status === 'PLAYING' && d.mancheGame.phase === 'REVEAL', cle: d => 'm:' + d.mancheGame.startedAt + ':' + d.mancheGame.round, texte: 'Les réponses sont révélées sur la télé.' },
+    dictionnaire: { si: d => d.dicoGame && d.dicoGame.phase === 'REVELER', cle: d => 'd:' + d.dicoGame.startedAt + ':' + d.dicoGame.manche, texte: 'La vraie définition et les pièges sont révélés sur la télé.' },
+    petitsbac: { si: d => d.bacGame && d.bacGame.status === 'ROUND_SCORES', cle: d => 'b:' + d.bacGame.startedAt + ':' + d.bacGame.currentRound, texte: 'Les mots et les points de la manche sont sur la télé.',
+        action: (d, me) => { const g = d.bacGame; return { libelle: g.currentRound >= Number(g.maxRounds) ? 'Voir le classement final' : 'Manche suivante', fait: !!(g.readyForNext || {})[me], faire: () => window.nextBacRound && window.nextBacRound() }; } },
+    cine: { si: d => d.cineGame && d.cineGame.status === 'ROUND_OVER', cle: d => 'c:' + d.cineGame.currentRound, texte: 'Le film est révélé sur la télé.',
+        action: (d, me) => ({ libelle: 'Bobine suivante', fait: !!((d.cineGame.readyForNext || {})[me] || window.hasVotedCineNext), faire: () => window.nextCineRound && window.nextCineRound() }) },
+    geoguessr: { si: d => { const r = Number(d.currentRound) || 0, gs = (d.geoGame && d.geoGame.guesses) || {}, J = tvJoueurs(d);
+            return J.length && J.every(p => gs[p.name] && gs[p.name].submitted && (gs[p.name].round == null || gs[p.name].round === r)); },
+        cle: d => 'g:' + (Number(d.currentRound) || 0), texte: 'Le point d’impact et les distances sont sur la télé.',
+        action: (d, me) => ({ libelle: 'Manche suivante', fait: !!(((d.geoGame || {}).readyForNextRound) || {})[me], faire: () => window.nextRoundOrFinish && window.nextRoundOrFinish() }) },
+    impostor: { si: d => d.impostorGame && d.impostorGame.status === 'SUMMARY', cle: d => 'i:' + d.impostorGame.startedAt, texte: 'Le verdict et les rôles de chacun sont révélés sur la télé.',
+        action: (d, me) => ({ libelle: 'Retour au salon', fait: !!((d.impostorGame.readyToMenu || {})[me]), faire: () => window.setImpostorReadyForMenu && window.setImpostorReadyForMenu() }) }
+};
+function tvTeleBranchee(d) { return !window.estTele && !!(d && d.teles && Object.keys(d.teles).length); }
+window.tvTelephone = function (d) {
+    window.sonSurTele = tvTeleBranchee(d);
+    let el = document.getElementById('tv-tel');
+    const m = d && d.selectedMode;
+    let R = null;
+    if (window.sonSurTele && d.status === 'IN_GAME') {
+        if (d.mancheGame && d.mancheGame.mode === m && window.MANCHES_MODES && window.MANCHES_MODES[m]) R = TV_REV.manches;
+        else if (TV_REV[m] && m !== 'manches') R = TV_REV[m];
+    }
+    let actif = false; try { actif = !!(R && R.si(d)); } catch (e) {}
+    const cle = actif ? R.cle(d) : '';
+    if (!actif || TV.telMasque === cle) { if (el) el.remove(); return; }
+    if (!el) {
+        el = document.createElement('div'); el.id = 'tv-tel'; document.body.appendChild(el);
+        if (!document.getElementById('tv-tel-style')) {
+            const st = document.createElement('style'); st.id = 'tv-tel-style';
+            st.textContent = `#tv-tel{position:fixed;inset:0;z-index:10035;display:flex;align-items:center;justify-content:center;padding:24px;background:radial-gradient(ellipse at 50% 30%,rgba(12,35,64,.97),rgba(2,4,10,.98));color:#e2e8f0;font-family:system-ui,sans-serif;text-align:center;animation:tvTelIn .35s ease both}
+            #tv-tel .tvt-ico{font-size:84px;line-height:1;animation:tvTelPouls 2s ease-in-out infinite}
+            #tv-tel h2{margin:14px 0 6px;font:900 30px system-ui,sans-serif;color:#a5f3fc}
+            #tv-tel p{margin:0 auto 22px;max-width:320px;color:#94a3b8;font-size:16px;line-height:1.45}
+            #tv-tel .tvt-go{display:block;width:100%;max-width:320px;margin:0 auto 12px;padding:15px;border:none;border-radius:14px;background:linear-gradient(135deg,#06b6d4,#6366f1);color:#fff;font:800 17px system-ui,sans-serif}
+            #tv-tel .tvt-att{max-width:320px;margin:0 auto 12px;padding:13px;border-radius:14px;background:#0f172a;border:1px solid #334155;color:#94a3b8;font-weight:700}
+            #tv-tel .tvt-lien{background:none;border:none;color:#64748b;font-size:14px;text-decoration:underline;padding:8px}
+            @keyframes tvTelIn{from{opacity:0}to{opacity:1}}@keyframes tvTelPouls{50%{transform:scale(1.08)}}`;
+            document.head.appendChild(st);
+        }
+    }
+    el.dataset.cle = cle;
+    const me = window.myPlayerKey;
+    let a = null; try { a = R.action && !window.estSpectateur ? R.action(d, me) : null; } catch (e) {}
+    TV.telAction = a && a.faire;
+    const html = `<div><div class="tvt-ico">📺</div><h2>Regardez la télé !</h2><p>${tvEsc(R.texte)}</p>
+        ${a ? (a.fait ? '<div class="tvt-att">⏳ En attente des autres joueurs…</div>' : `<button class="tvt-go" onclick="tvActionTel()">${tvEsc(a.libelle)} ▶</button>`) : ''}
+        <button class="tvt-lien" onclick="tvVoirTelephone()">Voir sur mon téléphone</button></div>`;
+    if (el._html !== html) { el._html = html; el.innerHTML = html; }
+};
+window.tvActionTel = function () { const f = TV.telAction; if (typeof f === 'function') f(); if (typeof window.sfx === 'function') window.sfx('clic'); };
+window.tvVoirTelephone = function () { const el = document.getElementById('tv-tel'); if (el) { TV.telMasque = el.dataset.cle; el.remove(); } };
 
 // ------------------------------- Lien d'invitation : ?salon=CODE -------------------------------
 (function () {
