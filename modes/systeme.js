@@ -110,6 +110,7 @@ function quitterSalon() {
     const fin = () => { location.reload(); };
     if (code && me && window.db && window.set) {
         window._joinedRoom = null; window._lastMyPlayer = null;      // empêche la réinscription automatique
+        try { window.onDisconnect(window.ref(window.db, 'salons/' + code + '/players/' + me)).cancel(); } catch (e) {}      // pas de « en veille » après un départ volontaire
         const humans = Object.values((window.currentRoom && window.currentRoom.players) || {}).filter(p => p && !p.isBot && p.name);
         const cible = window.estSpectateur ? 'salons/' + code + '/spectateurs/' + me
             : (humans.length <= 1 ? 'salons/' + code : 'salons/' + code + '/players/' + me);      // dernier joueur : le salon est supprimé
@@ -118,23 +119,49 @@ function quitterSalon() {
 }
 
 // ============================ 3) NETTOYAGE DES SALONS ============================
-// Un joueur seul dans son salon arme la suppression du salon à sa déconnexion ; dès qu'un autre arrive, on désarme.
-let sysArme = null;
+// Un téléphone qui se met en veille ne ferme plus le salon : le joueur est seulement marqué « en veille » (absent).
+//  - dans le salon d'attente, l'hôte retire les joueurs en veille depuis plus de 15 minutes ;
+//  - pendant une partie, personne n'est retiré : le joueur retrouve sa place (et ses points) à son retour ;
+//  - les salons abandonnés (tout le monde parti ou en veille depuis 6 h) sont effacés quand quelqu'un crée un salon.
+const SYS_VEILLE_SALON = 15 * 60 * 1000, SYS_SALON_ABANDON = 6 * 3600 * 1000;
+let sysArme = null, sysNettoyageVu = 0;
 function sysNettoyage(data, code) {
-    if (!window.onDisconnect || !window.db || !window.ref || !window.myPlayerKey) return;
-    const humans = Object.values(data.players || {}).filter(p => p && !p.isBot && p.name);
-    const seul = humans.length === 1 && humans[0].name === window.myPlayerKey;
-    const etat = code + ':' + seul;
-    if (sysArme === etat) return;
-    sysArme = etat;
-    try {
-        const od = window.onDisconnect(window.ref(window.db, 'salons/' + code));
-        if (seul) od.remove(); else if (od.cancel) od.cancel().then(() => {
-            // l'annulation efface aussi notre propre « retrait à la déconnexion » : on le réarme
-            window.onDisconnect(window.ref(window.db, 'salons/' + code + '/players/' + window.myPlayerKey)).remove();
-        });
-    } catch (e) { console.error('Nettoyage du salon :', e); }
+    if (!window.isHost || data.status === 'IN_GAME' || !window.update || !window.ref) return;
+    const now = Date.now(); if (now - sysNettoyageVu < 20000) return; sysNettoyageVu = now;
+    const maj = {};
+    Object.values(data.players || {}).forEach(p => {
+        if (p && p.name && !p.isBot && p.absent && now - p.absent > SYS_VEILLE_SALON && p.name !== window.myPlayerKey) maj['players/' + p.name] = null;
+    });
+    if (Object.keys(maj).length) window.update(window.ref(window.db, 'salons/' + code), maj).catch(() => {});
 }
+setInterval(() => { try { if (window.currentRoom && window.currentCodeSalon) sysNettoyage(window.currentRoom, window.currentCodeSalon); } catch (e) {} }, 60000);
+// Efface les salons abandonnés (appelé à la création d'un salon ; ne lit que la liste des codes, puis les joueurs)
+function sysPurgerSalons(sauf) {
+    if (!window.get || !window.ref || !window.db) return;
+    fetch('https://lmlp-games-default-rtdb.firebaseio.com/salons.json?shallow=true').then(r => r.json()).then(liste => {
+        const now = Date.now();
+        Object.keys(liste || {}).filter(c => c !== sauf).slice(0, 40).forEach(c => {
+            Promise.all([window.get(window.ref(window.db, 'salons/' + c + '/players')), window.get(window.ref(window.db, 'salons/' + c + '/createdAt'))]).then(([sp, sc]) => {
+                const humains = Object.values(sp.val() || {}).filter(p => p && p.name && !p.isBot);
+                const present = humains.some(p => !p.absent || now - p.absent < SYS_SALON_ABANDON);
+                const recent = now - (Number(sc.val()) || 0) < SYS_SALON_ABANDON;
+                if (!present && !recent) window.set(window.ref(window.db, 'salons/' + c), null).catch(() => {});
+            }).catch(() => {});
+        });
+    }).catch(() => {});
+}
+window.sysPurgerSalons = sysPurgerSalons;
+
+// Garder l'écran du téléphone allumé pendant qu'on est dans un salon (navigateurs récents : Chrome, Safari 16.4+)
+const sysReveil = { verrou: null, demande: false };
+function sysGarderEcran() {
+    if (!navigator.wakeLock || window.estTele || document.visibilityState !== 'visible' || !window._joinedRoom) return;
+    if ((sysReveil.verrou && !sysReveil.verrou.released) || sysReveil.demande) return;
+    sysReveil.demande = true;
+    navigator.wakeLock.request('screen').then(v => { sysReveil.verrou = v; }).catch(() => {}).finally(() => { sysReveil.demande = false; });
+}
+document.addEventListener('visibilitychange', sysGarderEcran);
+['click', 'touchend', 'keydown'].forEach(ev => document.addEventListener(ev, sysGarderEcran, { passive: true }));
 // Le salon a disparu alors qu'on y était (coupure réseau d'un joueur seul) : on le rétablit
 function salonDisparu(code) {
     if (!window.myPlayerKey || window._joinedRoom !== code || !window.set || window._retablit) return;
@@ -417,7 +444,7 @@ function sysEcrire(updates) {
     if (!code || !window.update) return Promise.resolve();
     return window.update(window.ref(window.db, 'salons/' + code), updates).catch(err => console.error('Système :', err));
 }
-function sysHumains(data) { return Object.values((data && data.players) || {}).filter(p => p && !p.isBot && p.name).map(p => p.name); }
+function sysHumains(data) { return Object.values((data && data.players) || {}).filter(p => p && !p.isBot && p.name && !p.absent).map(p => p.name); }      // les votes ignorent les téléphones en veille
 // N'importe quel joueur met la partie en pause, ou la relance, pour tout le monde
 function basculerPause() {
     const room = window.currentRoom;
@@ -619,7 +646,7 @@ function systemeAvantLancement() {
 // ============================ 9) SPECTATEURS ============================
 // Un joueur qui arrive alors qu'une partie est en cours (et qui n'en fait pas partie) n'entre pas dans la liste
 // des joueurs : il est rangé dans « spectateurs », regarde, puis rejoint les joueurs au retour dans le salon.
-const SYS_VUE_DIRECTE = { magnat: true, bataille: true, missive: true, machines: true, desamorcage: true };      // jeux qui ont leur propre vue spectateur
+const SYS_VUE_DIRECTE = { magnat: true, bataille: true, missive: true, machines: true, desamorcage: true, expedition: true };      // jeux qui ont leur propre vue spectateur
 function entrerEnSpectateur(dataSalon, roomCode) {
     const nom = state.username, partie = dataSalon.partie;
     if (dataSalon.status !== 'IN_GAME' || !partie || !partie.joueurs || partie.joueurs[nom]) return false;
@@ -755,6 +782,7 @@ function systemeSurSalon(data, code, prevStatus) {
         if (data.status === 'IN_GAME') sysFermerPodium();
         if (data.selectedMode) sysCharger(data.selectedMode);      // les données du jeu choisi se chargent dès le salon
         sysNettoyage(data, code);
+        sysGarderEcran();
         soireeSuivre(data, code, prevStatus);
         sysBoutons();
         if (typeof mobRefresh === 'function') mobRefresh();      // version téléphone du salon (mobile.js)
