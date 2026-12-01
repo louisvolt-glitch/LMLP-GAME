@@ -6,6 +6,7 @@ import android.os.Bundle;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.WindowManager;
+import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
@@ -65,13 +66,17 @@ public class MainActivity extends Activity {
     }
 
     private void afficherHorsLigne() {
-        String page = "<html><body style=\"margin:0;background:#050a16;color:#e2e8f0;font-family:sans-serif;"
+        String page = "<html><head><meta charset=\"utf-8\"></head><body style=\"margin:0;background:#050a16;color:#e2e8f0;font-family:sans-serif;"
                 + "display:flex;align-items:center;justify-content:center;height:100vh;text-align:center\">"
                 + "<div><div style=\"font-size:80px\">📡</div><h1 style=\"color:#a5f3fc\">Pas de connexion</h1>"
                 + "<p style=\"font-size:22px;color:#94a3b8\">Vérifiez Internet sur la télé, puis réessayez.</p>"
                 + "<button autofocus onclick=\"location.href='" + ADRESSE + "'\" "
                 + "style=\"font-size:26px;padding:16px 40px;border-radius:14px;border:3px solid #22d3ee;"
-                + "background:#0e7490;color:#fff;font-weight:bold\">Réessayer</button></div></body></html>";
+                + "background:#0e7490;color:#fff;font-weight:bold\">Réessayer</button>"
+                + "<p id=\"n\" style=\"font-size:18px;color:#64748b;margin-top:22px\"></p></div>"
+                + "<script>var s=10;setInterval(function(){s--;document.getElementById('n').textContent="
+                + "'Nouvel essai automatique dans '+Math.max(0,s)+' s';if(s<=0)location.href='" + ADRESSE + "';},1000);</script>"
+                + "</body></html>";
         web.loadDataWithBaseURL(null, page, "text/html", "utf-8", null);
     }
 
@@ -89,14 +94,30 @@ public class MainActivity extends Activity {
         if (focus) cacherBarres();
     }
 
-    // Bouton « Retour » de la télécommande : page précédente, sinon quitter l'app
+    // Télécommande :
+    //  - ⏯ Lecture/Pause : met la partie en pause pour tout le monde (géré par la page) ;
+    //  - Retour : la page demande « Quitter l'écran télé ? » ; sur l'écran du code, Retour ferme l'app.
     @Override
-    public boolean onKeyDown(int code, KeyEvent ev) {
-        if (code == KeyEvent.KEYCODE_BACK && web != null && web.canGoBack()) {
-            web.goBack();
+    public boolean dispatchKeyEvent(KeyEvent ev) {
+        int k = ev.getKeyCode();
+        boolean media = k == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE || k == KeyEvent.KEYCODE_MEDIA_PLAY || k == KeyEvent.KEYCODE_MEDIA_PAUSE;
+        if (web != null && (media || k == KeyEvent.KEYCODE_BACK)) {
+            if (ev.getAction() == KeyEvent.ACTION_DOWN && ev.getRepeatCount() == 0) {
+                if (media) {
+                    web.evaluateJavascript("window.tvTouche && tvTouche('pause')", null);
+                } else {
+                    web.evaluateJavascript("(window.tvRetour && tvRetour()) ? 1 : 0", new ValueCallback<String>() {
+                        @Override
+                        public void onReceiveValue(String r) {
+                            if ("1".equals(r)) return;
+                            if (web.canGoBack()) web.goBack(); else finish();
+                        }
+                    });
+                }
+            }
             return true;
         }
-        return super.onKeyDown(code, ev);
+        return super.dispatchKeyEvent(ev);
     }
 
     @Override
