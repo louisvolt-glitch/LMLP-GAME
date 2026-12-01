@@ -144,6 +144,7 @@ function tvScene(cle, construire) {
 }
 function tvTic() {
     const d = TV.data; if (!d) return;
+    if (d.status === 'IN_GAME' && d.selectedMode === 'desamorcage') { tvDsTic(); }
     let urgence = false;
     document.querySelectorAll('[data-tv-fin]').forEach(el => {
         const fin = +el.getAttribute('data-tv-fin'), s = Math.max(0, Math.ceil((fin - Date.now()) / 1000));
@@ -152,7 +153,7 @@ function tvTic() {
         if (s > 0 && s <= 10 && !document.body.classList.contains('tv-direct')) tvSonUnique('tic:' + fin + ':' + s, () => tvTicTac(s));
         if (s > 0 && s <= 5 && el.offsetParent) urgence = true;
     });
-    const a = document.getElementById('tv-ambiance'); if (a) a.classList.toggle('urgence', urgence && !(d.status === 'IN_GAME' && d.pause));
+    const a = document.getElementById('tv-ambiance'); if (a && d.selectedMode !== 'desamorcage') a.classList.toggle('urgence', urgence && !(d.status === 'IN_GAME' && d.pause));
     if (d.status !== 'IN_GAME') { try { tvTutoSalon(d); } catch (e) {} }
     // écran de veille : salon sans activité depuis 10 minutes
     if (d.status !== 'IN_GAME' && Date.now() - (TV.activite || Date.now()) > TV_VEILLE) tvVeille(true);
@@ -178,8 +179,52 @@ function tvSalon(d) {
     const m = d.selectedMode, info = tvInfoMode(m), P = (typeof protocolData !== 'undefined' && protocolData[m]) || {};
     tvHTML(document.getElementById('tv-mode'), m ? `<div class="tv-carte-mode"><div class="tv-mode-i">${info.i}</div><div><div class="tv-sur">PROTOCOLE SÉLECTIONNÉ</div><h2>${tvEsc(info.n)}</h2><p>${tvEsc(info.d)}</p>
         ${P.rules ? `<ul>${tvArr(P.rules).slice(0, 4).map(r => `<li>${tvEsc(r)}</li>`).join('')}</ul>` : ''}
-        <div class="tv-tags">${P.players ? `<span>👥 ${tvEsc(P.players)}</span>` : ''}${P.duration ? `<span>⏱ ${tvEsc(P.duration)}</span>` : ''}</div></div></div>`
+        <div class="tv-tags">${P.players ? `<span>👥 ${tvEsc(P.players)}</span>` : ''}${P.duration ? `<span>⏱ ${tvEsc(P.duration)}</span>` : ''}</div>
+        ${(() => { const R = tvReglages(d, m); return R.length ? `<div class="tv-reglages"><span class="tv-sur">⚙️ RÉGLAGES DE L’HÔTE</span>${R.map(x => `<span>${tvEsc(x)}</span>`).join('')}</div>` : ''; })()}</div></div>`
         : `<div class="tv-carte-mode"><div class="tv-mode-i">🛰️</div><div><h2>En attente d’un protocole</h2><p>L’hôte choisit le jeu sur son appareil.</p></div></div>`);
+    // tout doit tenir à l'écran : on compacte par étapes (règles plus petites, équipage plus serré…)
+    const sal = document.querySelector('#tv-scene .tv-salon'), root = document.getElementById('tele-root');
+    if (sal && root) {
+        sal.classList.remove('c1', 'c2', 'c3', 'c4');
+        for (const c of ['c1', 'c2', 'c3', 'c4']) { if (root.scrollHeight <= root.clientHeight + 2) break; sal.classList.add(c); }
+    }
+}
+// Réglages choisis par l'hôte, en mots (on reprend le texte des menus de l'hôte quand il existe)
+function tvOpt(id, v) {
+    if (v == null || v === '') return '';
+    const o = document.querySelector('#' + id + ' option[value="' + String(v).replace(/"/g, '') + '"]');
+    return o ? o.textContent.replace(/\s+/g, ' ').trim() : String(v);
+}
+function tvReglages(d, m) {
+    const S = d.settings || {}, P = (typeof protocolData !== 'undefined' && protocolData[m]) || {}, R = [];
+    const MANCHES = { estimation: 1, telepathie: 1, encheres: 1, reflexes: 1, memoire: 1, conseil: 1 };
+    const t = Number(S.timer);
+    if (m === 'quiz') {
+        R.push((S.questionsCount || 10) + ' questions');
+        const cats = tvArr(S.categories), meta = window.categoriesMeta || [];
+        if (cats.length) { const n = cats.map(k => (meta.find(c => c.key === k) || {}).name || k); R.push('📚 ' + (n.length > 4 ? n.slice(0, 4).join(', ') + ' +' + (n.length - 4) : n.join(', '))); }
+    }
+    else if (m === 'geoguessr') R.push((S.geoRounds || 5) + ' capsules');
+    else if (m === 'cine') R.push((S.cineRounds || 5) + ' bobines');
+    else if (m === 'petitsbac') { R.push((S.bacRounds || 3) + ' signaux'); R.push((S.bacCategories || 5) + ' catégories'); }
+    else if (m === 'impostor') R.push((S.impostorRounds || 2) + ' tours d’indices');
+    else if (m === 'anomaly') { R.push((S.anomalyStages || 8) + ' sorties'); R.push(tvOpt('setting-anomaly-theme', S.anomalyTheme)); }
+    else if (MANCHES[m]) R.push((S.manchesRounds || 6) + ' manches');
+    else if (m === 'magnat') { R.push(Number(S.magnatMinutes) ? S.magnatMinutes + ' min' : 'Sans limite de temps'); R.push('Événements : ' + tvOpt('setting-magnat-events', S.magnatEvents)); }
+    else if (m === 'bataille') { if (S.bsDuel1 && S.bsDuel2) R.push('⚔️ ' + S.bsDuel1 + ' contre ' + S.bsDuel2); R.push(tvOpt('setting-bataille-again', S.bsAgain)); }
+    else if (m === 'missive') R.push('Objectif : ' + tvOpt('setting-missive-goal', S.msGoal));
+    else if (m === 'machines') { R.push(tvOpt('setting-machines-obj', S.smObj)); R.push(tvOpt('setting-machines-ship', S.smShip)); R.push(tvOpt('setting-machines-diff', S.smDiff)); }
+    else if (m === 'dessin') { R.push((S.dvTours || 2) + ' tours'); R.push(tvOpt('setting-dessin-theme', S.dvTheme)); R.push(tvOpt('setting-dessin-mode', S.dvMode)); }
+    else if (m === 'desamorcage') { R.push(tvOpt('setting-ds-niveau', S.dsNiveau)); R.push(tvOpt('setting-ds-mode', S.dsMode)); if (S.dsDem) R.push('💣 Démineur : ' + S.dsDem); }
+    else if (m === 'expedition') R.push((S.exNb || 5) + ' expéditions');
+    else if (m === 'dictionnaire') {
+        R.push((S.dmNb || 6) + ' archives');
+        const cats = String(S.dmCats || 'mot').split(',').filter(Boolean).map(v => { const cb = document.querySelector('.dm-cat-cb[value="' + v + '"]'), l = cb && cb.closest('label'); return l ? l.textContent.replace(/\s+/g, ' ').trim() : v; });
+        if (cats.length) R.push('📂 ' + cats.join(', '));
+    }
+    if (t && !P.noTimer && m !== 'magnat' && m !== 'bataille' && m !== 'missive' && m !== 'machines' && m !== 'desamorcage')
+        R.push('⏱ ' + t + ' s' + ({ quiz: ' par question', dictionnaire: ' pour écrire', expedition: ' pour choisir', impostor: ' par indice', petitsbac: ' par signal', dessin: ' par dessin' }[m] || ' par manche'));
+    return R.filter(Boolean);
 }
 
 // ---------- Vue générale (modes sans vue télé détaillée) ----------
@@ -251,17 +296,20 @@ function tvQuiz(d) {
     tvScene('quiz:' + idx, () => `<div class="tv-entete"><div><div class="tv-sur">🎓 EXAMEN DE L’ACADÉMIE</div><h2>Question ${idx + 1} / ${total}${meta ? ` · <span style="color:#67e8f9">${tvEsc(meta.name)}</span>` : ''}</h2></div></div>
         <div class="tv-deux"><div class="tv-jeu" id="tv-quiz"></div><div class="tv-cote"><div class="tv-sur">CLASSEMENT</div><div class="tv-scores" id="tv-scores"></div></div></div>`);
     const diff = q.difficultiesChosen || {}, rep = q.currentRoundAnswers || {};
+    TV.quizSerie = TV.quizSerie || {};
+    Object.keys(rep).forEach(n => { const r = rep[n]; if (r && r.serie != null) TV.quizSerie[n] = r.isCorrect ? Number(r.serie) || 0 : 0; });
+    const feu = n => (TV.quizSerie[n] || 0) >= 2 ? `<span class="tv-feu">🔥 ${TV.quizSerie[n]}</span>` : '';
     const tous = J.length && J.every(p => rep[p.name]);
     tvHTML(document.getElementById('tv-quiz'), tous
         ? `<div class="tv-sur" style="margin-bottom:10px">CORRECTION</div>` + J.map(p => {
             const r = rep[p.name], qo = r.questionObj || {}, ok = r.isCorrect, g = TV_GRADES[qo.difficulty] || TV_GRADES.easy;
-            return `<div class="tv-corr ${ok ? 'ok' : 'ko'}">${tvAvatar(d, p.name, 48)}<div><div class="tv-corr-q"><b>${tvEsc(p.name)}</b> <span class="tv-grade" style="color:${g[1]}">${g[0]}</span> · ${tvEsc(qo.q || '')}</div>
+            return `<div class="tv-corr ${ok ? 'ok' : 'ko'}">${tvAvatar(d, p.name, 48)}<div><div class="tv-corr-q"><b>${tvEsc(p.name)}</b> <span class="tv-grade" style="color:${g[1]}">${g[0]}</span>${feu(p.name)} · ${tvEsc(qo.q || '')}</div>
                 <div class="tv-corr-r">${ok ? '✅' : '❌'} ${tvEsc((qo.opts || [])[r.choice] || '—')}${!ok && qo.opts ? ` <span>· bonne réponse : <b>${tvEsc(qo.opts[qo.correct])}</b></span>` : ''}</div></div>
                 <div class="tv-gain">${ok ? '+' + (r.pointEarned || 0) : '+0'}</div></div>`; }).join('')
         : `<div class="tv-sur" style="margin-bottom:10px">LES CADETS PASSENT L’EXAMEN</div><div class="tv-grille">` + J.map(p => {
             const g = TV_GRADES[diff[p.name]], r = rep[p.name];
             return `<div class="tv-cadet${r ? ' fini' : ''}">${tvAvatar(d, p.name, 72)}<b>${tvEsc(p.name)}</b>
-                <span class="tv-grade" style="color:${g ? g[1] : '#94a3b8'}">${g ? g[0] : 'choisit son grade…'}</span><span>${r ? '✍️ réponse envoyée' : g ? '🤔 réfléchit…' : ''}</span></div>`; }).join('') + '</div>');
+                <span class="tv-grade" style="color:${g ? g[1] : '#94a3b8'}">${g ? g[0] : 'choisit son grade…'}</span>${feu(p.name)}<span>${r ? '✍️ réponse envoyée' : g ? '🤔 réfléchit…' : ''}</span></div>`; }).join('') + '</div>');
     tvHTML(document.getElementById('tv-scores'), tvTableau(d));
 }
 
@@ -275,7 +323,6 @@ const TV_DIRECT = {
     bataille: d => { tvEcranJeu('screen-generic-game'); window.renderBatailleScreen(d); },
     missive: d => { tvEcranJeu('screen-generic-game'); window.renderMissiveScreen(d); },
     machines: d => { tvEcranJeu('screen-generic-game'); window.renderMachinesScreen(d); },
-    desamorcage: d => window.renderDesamorcageScreen(d),
     expedition: d => window.renderExpeditionScreen(d),
     dictionnaire: d => window.renderDictionnaireScreen(d),
     dessin: d => window.renderDessinScreen(d),
@@ -309,8 +356,24 @@ function tvDirect(d, mode) {
     if (TV.cle !== 'direct:' + mode) { tvNettoyer(); TV.cle = 'direct:' + mode; TV.ecranDirect = ''; const sc = document.getElementById('tv-scene'); if (sc) sc.innerHTML = ''; }
     r.classList.add('tv-direct'); document.body.classList.add('tv-direct');
     try { TV_DIRECT[mode](d); } catch (e) { console.error('Écran télé (' + mode + ') :', e); }
+    tvZoomDirect(mode);
+}
+// Taille du texte (▲▼) sur les jeux affichés tels quels
+const TV_ZOOM_DIRECT = { missive: { sel: '#ms-root', plein: true }, machines: { sel: '#sm-root', plein: true }, codenames: { sel: '#screen-codenames' }, dessin: { sel: '#generic-game-content' }, dictionnaire: { sel: '#generic-game-content' } };
+function tvZoomDirect(mode) {
+    const Z = TV_ZOOM_DIRECT[mode]; if (!Z) return;
+    const el = document.querySelector(Z.sel); if (!el) return;
+    const e = TV.echelle || 1;
+    if (e === 1) { if (el.dataset.tvZoom) { el.style.zoom = ''; if (Z.plein) { el.style.right = el.style.bottom = el.style.width = el.style.height = ''; } delete el.dataset.tvZoom; } return; }
+    if (el.dataset.tvZoom === String(e)) return;
+    el.dataset.tvZoom = String(e); el.style.zoom = String(e);
+    if (Z.plein) { el.style.right = 'auto'; el.style.bottom = 'auto'; el.style.width = (100 / e) + 'vw'; el.style.height = (100 / e) + 'vh'; }      // l'écran plein reste plein
+}
+function tvZoomDirectRemettre() {
+    document.querySelectorAll('[data-tv-zoom]').forEach(el => { el.style.zoom = ''; el.style.right = el.style.bottom = el.style.width = el.style.height = ''; delete el.dataset.tvZoom; });
 }
 function tvQuitterDirect() {
+    tvZoomDirectRemettre();
     const r = document.getElementById('tele-root');
     if (r && r.classList.contains('tv-direct')) { r.classList.remove('tv-direct'); TV.cle = ''; TV.ecranDirect = ''; }
     document.body.classList.remove('tv-direct');
@@ -401,6 +464,7 @@ TV_VUES.geoguessr = function (d) {
     if (!tous) {
         new google.maps.StreetViewService().getPanorama({ location: pos, radius: 2000, source: google.maps.StreetViewSource.OUTDOOR }, (res, st) => {
             if (!document.body.contains(el)) return;
+            if (st === google.maps.StreetViewStatus.OK) { TV.geoLieu = TV.geoLieu || {}; TV.geoLieu[r] = (res.location && res.location.description) || ''; }
             if (st !== google.maps.StreetViewStatus.OK) { el.innerHTML = '<div class="tv-centre" style="padding-top:120px"><p>Images satellites indisponibles pour ce lieu.</p></div>'; return; }
             const pano = new google.maps.StreetViewPanorama(el, { position: res.location.latLng, pov: { heading: 0, pitch: 0 }, zoom: 0, disableDefaultUI: true, showRoadLabels: false, clickToGo: false });
             let h = 0; const t = setInterval(() => { h = (h + 0.12) % 360; pano.setPov({ heading: h, pitch: 0 }); }, 40);      // la vue tourne lentement
@@ -415,6 +479,7 @@ TV_VUES.geoguessr = function (d) {
             new google.maps.Marker({ position: pp, map: carte, label: { text: String(p.name).charAt(0).toUpperCase(), color: '#fff', fontWeight: '900' }, title: p.name });
             new google.maps.Polyline({ path: [pp, pos], map: carte, strokeColor: '#fbbf24', strokeOpacity: .9, strokeWeight: 3, geodesic: true }); });
         carte.fitBounds(b, 60);
+        tvGeoLieu(el, pos, r);
         if (typeof window.sfx === 'function') window.sfx('carte');
     }
 };
@@ -453,6 +518,74 @@ TV_VUES.cine = function (d) {
     };
     dessiner();
 };
+
+// ---------- Charge instable : vue neutre (ni manuel ni charge : le démineur ne doit rien lire sur la télé) ----------
+function tvDsCharge(g) {
+    if (!window.DS || !window.DS.charge) {
+        if (!TV.dsChargement && typeof sysChargerScript === 'function') { TV.dsChargement = true; sysChargerScript('./modes/desamorcage-donnees.js').then(() => { TV.cle = ''; tvRendu(); }).catch(() => {}); }
+        return null;
+    }
+    if (TV.dsCle !== g.startedAt) {
+        TV.dsCle = g.startedAt; TV.dsMods = null;
+        try { const c = window.DS.charge(g.seed, g.niveau); TV.dsMods = (c.mods || []).map((m, i) => { const def = (window.DS.MODULES || []).find(x => x.id === m.id) || {}; return { i: i, nom: def.nom || m.id, besoin: !!def.besoin, diff: def.diff || 1 }; }); } catch (e) { TV.dsMods = null; }
+    }
+    return TV.dsMods;
+}
+function tvDsReste(g) {      // le démineur publie le temps restant ; la télé fait défiler entre deux mises à jour
+    const vit = Number(g.vit) || 1, r = Number(g.reste); if (!isFinite(r)) return 0;
+    if (!TV.dsRef || TV.dsRef.r !== r || TV.dsRef.s !== g.startedAt) TV.dsRef = { r: r, t: Date.now(), s: g.startedAt };
+    if (g.status !== 'PLAYING') return r;
+    return Math.max(0, r - (Date.now() - TV.dsRef.t) / 1000 * vit);
+}
+function tvDsTic() {
+    const d = TV.data, g = d && d.dsGame, el = document.getElementById('tv-ds-temps');
+    if (!g || !el) return;
+    const r = tvDsReste(g), s = Math.ceil(r), t = Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+    if (el.textContent !== t) el.textContent = t;
+    el.classList.toggle('urgent', g.status === 'PLAYING' && s <= 30);
+    if (g.status === 'PLAYING' && s > 0 && s <= 10) tvSonUnique('ds-tic:' + g.startedAt + ':' + s, () => tvTicTac(s));
+    const a = document.getElementById('tv-ambiance'); if (a && g.status === 'PLAYING') a.classList.toggle('urgence', s > 0 && s <= 10);
+}
+TV_VUES.desamorcage = function (d) {
+    const g = d.dsGame; if (!g) { tvGeneral(d); return; }
+    const mods = tvDsCharge(g) || [], res = g.res || {}, err = Number(g.err) || 0;
+    const aFaire = mods.filter(m => !m.besoin), faits = aFaire.filter(m => res[m.i]).length;
+    const niv = { recrue: 'Recrue', officier: 'Officier', commandant: 'Commandant', legende: 'Légende' }[g.niveau] || g.niveau || '';
+    const camp = g.camp && window.DS_CAMPAGNE ? window.DS_CAMPAGNE[g.camp.e] : null;
+    const fini = g.status === 'FINISHED', fin = g.fin || {};
+    tvScene('ds:' + g.startedAt + ':' + (fini ? 'F' : 'P') + ':' + mods.length, () => `${tvEntete('💣', 'CHARGE INSTABLE', (g.entr ? '🎓 Entraînement · ' : '') + 'Niveau ' + tvEsc(niv) + (camp ? ` · 🎖️ Campagne ${g.camp.e + 1}/${window.DS_CAMPAGNE.length} : ${tvEsc(camp.t)}` : ''))}
+        <div class="tv-ds">
+            <div class="tv-ds-g"><div class="tv-sur">TEMPS AVANT DÉTONATION</div><div class="tv-ds-temps" id="tv-ds-temps">--:--</div>
+                <div class="tv-ds-err" id="tv-ds-err"></div>
+                <div class="tv-ds-dem">${tvAvatar(d, g.dem, 64)}<div><div class="tv-sur">DÉMINEUR</div><b>${tvEsc(g.dem || '?')}</b></div></div>
+                ${g.camp ? `<div class="tv-ds-camp">🎖️ Score de la campagne : <b>${g.camp.score || 0}</b></div>` : ''}
+                <div class="tv-ds-note">🤫 La charge et le manuel restent secrets : démineur et experts, parlez-vous !</div></div>
+            <div class="tv-ds-d"><div class="tv-sur">MODULES NEUTRALISÉS <span id="tv-ds-cpt"></span></div><div class="tv-ds-mods" id="tv-ds-mods"></div></div>
+        </div>${fini ? `<div class="tv-ds-fin ${fin.ok ? 'ok' : 'boum'}">${fin.ok ? '<div class="i">✅</div><h1>CHARGE DÉSAMORCÉE</h1>' : '<div class="i">💥</div><h1>BOUM !</h1>'}
+            <p>${fin.ok ? `Il restait ${Math.round(Number(g.reste) || fin.reste || 0)} s · ${err} erreur${err > 1 ? 's' : ''}` : fin.raison === 'erreurs' ? 'Trois erreurs : la charge a explosé.' : fin.raison === 'abandon' ? 'Le démineur a quitté la mission.' : 'Le temps est écoulé.'}</p></div>` : ''}`);
+    tvHTML(document.getElementById('tv-ds-err'), [0, 1, 2].map(k => `<i class="${k < err ? 'on' : ''}">✖</i>`).join(''));
+    tvHTML(document.getElementById('tv-ds-cpt'), mods.length ? `· ${faits} / ${aFaire.length}` : '');
+    tvHTML(document.getElementById('tv-ds-mods'), mods.length ? mods.map(m => `<div class="tv-ds-mod ${m.besoin ? 'besoin' : res[m.i] ? 'fait' : ''}"><span>${m.besoin ? '♻️' : res[m.i] ? '✅' : '⬜'}</span>${tvEsc(m.nom)}<em>${'★'.repeat(m.diff)}</em></div>`).join('') : '<div class="tv-vide">Chargement des modules…</div>');
+    tvDsTic();
+};
+
+// Nom du lieu d'impact : description Street View, puis ville et pays (si le service de géocodage est permis par la clé)
+function tvGeoLieu(el, pos, r) {
+    const bandeau = document.createElement('div'); bandeau.className = 'tv-geo-lieu'; bandeau.style.display = 'none'; el.parentElement.appendChild(bandeau);
+    const montrer = (lieu, pays) => { const t = [lieu, pays].filter(Boolean).join(' · '); if (!t) return; bandeau.textContent = '📍 ' + t; bandeau.style.display = ''; };
+    const desc = (TV.geoLieu || {})[r] || '';
+    const pays = cb => {
+        try {
+            new google.maps.Geocoder().geocode({ location: pos }, (rs, st) => {
+                if (st !== 'OK' || !rs || !rs.length) { cb('', ''); return; }
+                const comp = t => { for (const x of rs) for (const c of x.address_components || []) if ((c.types || []).indexOf(t) >= 0) return c.long_name; return ''; };
+                cb(comp('locality') || comp('administrative_area_level_1'), comp('country'));
+            });
+        } catch (e) { cb('', ''); }
+    };
+    pays((ville, p) => montrer(desc || ville, p));
+    if (!desc) new google.maps.StreetViewService().getPanorama({ location: pos, radius: 2000 }, (res, st) => { if (st === google.maps.StreetViewStatus.OK && res.location && res.location.description && bandeau.style.display === 'none') montrer(res.location.description, ''); });
+}
 
 // ---------- Anomalies : course dans le couloir, sortie par sortie ----------
 TV_VUES.anomaly = function (d) {
@@ -603,6 +736,10 @@ function tvSons(d) {
         if (g.status === 'FINISHED') un('ref-fin:' + g.startedAt, 'victoire');
         tvCompte('ref-trouve', pr.reduce((a, x) => a + (x.found || 0), 0), 'touche');
         tvCompte('ref-vies', pr.reduce((a, x) => a + (x.lives == null ? 3 : x.lives), 0), null, 'rate');
+    } else if (m === 'desamorcage' && d.dsGame) {
+        const ds = d.dsGame, k = ds.startedAt;
+        if (ds.status === 'FINISHED') { un('ds-fin:' + k, ds.fin && ds.fin.ok ? 'victoire' : 'elimine'); if (ds.fin && ds.fin.ok) un('ds-or:' + k, () => tvFlash()); }
+        else { un('ds-go:' + k, 'depart'); tvCompte('ds-err:' + k, Number(ds.err) || 0, 'alarme'); tvCompte('ds-res:' + k, Object.keys(ds.res || {}).length, 'touche'); }
     } else if (m === 'geoguessr') {
         const r = Number(d.currentRound) || 0, total = Number(d.settings && (d.settings.geoRounds || d.settings.rounds)) || tvArr(d.activeLocations).length || 5;
         const gs = (d.geoGame && d.geoGame.guesses) || {}, fait = n => gs[n] && gs[n].submitted && (gs[n].round == null || gs[n].round === r);
@@ -824,7 +961,11 @@ document.addEventListener('keydown', e => {
         }
         return;
     }
-    if (TV.code && !document.body.classList.contains('tv-direct') && (k === 'ArrowUp' || k === 'ArrowDown')) { e.preventDefault(); tvEchelle(k === 'ArrowUp' ? 0.1 : -0.1); }
+    const enDirect = document.body.classList.contains('tv-direct'), modeD = TV.data && TV.data.selectedMode;
+    if (TV.code && (!enDirect || TV_ZOOM_DIRECT[modeD]) && (k === 'ArrowUp' || k === 'ArrowDown')) {
+        e.preventDefault(); tvEchelle(k === 'ArrowUp' ? 0.1 : -0.1);
+        if (enDirect) tvZoomDirect(modeD);
+    }
 }, true);
 
 // =====================================================================
@@ -934,9 +1075,10 @@ function tvNeige(on) {
     if (n) return;
     n = document.createElement('div'); n.id = 'tv-neige';
     let h = '';
-    for (let i = 0; i < 46; i++) {
-        const t = 3 + Math.random() * 6, dur = 9 + Math.random() * 12, del = -Math.random() * 20, x = Math.random() * 100, dx = (Math.random() * 10 - 5).toFixed(1);
-        h += `<i style="left:${x.toFixed(1)}%;width:${t.toFixed(1)}px;height:${t.toFixed(1)}px;opacity:${(.35 + Math.random() * .5).toFixed(2)};animation-duration:${dur.toFixed(1)}s;animation-delay:${del.toFixed(1)}s;--dx:${dx}vw"></i>`;
+    const z = Math.min(1, (window.innerWidth || 1600) / 1600);      // même échelle que le reste de la télé
+    for (let i = 0; i < 26; i++) {
+        const t = (2 + Math.random() * 3.5) * z, dur = 9 + Math.random() * 12, del = -Math.random() * 20, x = Math.random() * 100, dx = (Math.random() * 10 - 5).toFixed(1);
+        h += `<i style="left:${x.toFixed(1)}%;width:${t.toFixed(1)}px;height:${t.toFixed(1)}px;opacity:${(.18 + Math.random() * .32).toFixed(2)};animation-duration:${dur.toFixed(1)}s;animation-delay:${del.toFixed(1)}s;--dx:${dx}vw"></i>`;
     }
     n.innerHTML = h; document.body.appendChild(n);
 }
@@ -1160,7 +1302,7 @@ function tvStyle() {
     @keyframes evX{from{left:2vw}to{left:calc(98vw - 300px)}}
     @keyframes evY{from{top:3vh}to{top:calc(97vh - 140px)}}
     #tv-neige{position:fixed;inset:0;pointer-events:none;z-index:10054;overflow:hidden}
-    #tv-neige i{position:absolute;top:-12px;border-radius:50%;background:#fff;box-shadow:0 0 6px rgba(255,255,255,.8);animation:tvNeige linear infinite}
+    #tv-neige i{position:absolute;top:-12px;border-radius:50%;background:#fff;box-shadow:0 0 3px rgba(255,255,255,.5);animation:tvNeige linear infinite}
     @keyframes tvNeige{to{transform:translate(var(--dx,0),105vh)}}
     .tv-av-pod{position:relative;display:inline-block}
     .tv-bonnet{position:absolute;left:50%;top:-38%;width:78%;height:62%;transform:translateX(-38%) rotate(14deg);pointer-events:none;background:no-repeat center/contain url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 80'%3E%3Cpath d='M12 66 C20 30 45 8 72 10 C84 11 92 20 90 34 C80 26 70 30 66 40 L84 66 Z' fill='%23dc2626'/%3E%3Crect x='6' y='60' width='84' height='16' rx='8' fill='%23f8fafc'/%3E%3Ccircle cx='90' cy='36' r='9' fill='%23f8fafc'/%3E%3C/svg%3E")}
@@ -1183,6 +1325,39 @@ function tvStyle() {
     #tv-tuto .tvu-tags{display:flex;gap:10px;margin-top:14px}
     #tv-tuto .tvu-tags span{padding:6px 12px;border-radius:99px;background:#0b1222;border:1px solid #334155;font:700 15px ui-monospace,monospace}
     #tv-tuto .tvu-aide{margin-top:22px;font-size:16px;color:#64748b}
+    #tele-root .tv-salon.c1 .tv-carte-mode p{display:none}
+    #tele-root .tv-salon.c1 .tv-carte-mode li{font-size:14px;line-height:1.35;margin-bottom:3px}
+    #tele-root .tv-salon.c2 .tv-equipage{zoom:.82}
+    #tele-root .tv-salon.c3 .tv-carte-mode ul{display:none}
+    #tele-root .tv-salon.c4 .tv-equipage{zoom:.66}
+    #tele-root .tv-reglages{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:12px}
+    #tele-root .tv-reglages span{padding:5px 11px;border-radius:10px;background:rgba(8,47,73,.6);border:1px solid rgba(34,211,238,.35);font-size:14px;color:#cffafe}
+    #tele-root .tv-reglages span.tv-sur{background:none;border:none;padding:0 4px 0 0;font-size:12px}
+    #tele-root .tv-feu{margin-left:6px;padding:1px 8px;border-radius:99px;background:rgba(234,88,12,.25);border:1px solid #fb923c;color:#fdba74;font-weight:900;font-size:.85em}
+    #tele-root .tv-geo-lieu{position:absolute;left:50%;bottom:22px;transform:translateX(-50%);padding:10px 24px;border-radius:99px;background:rgba(2,6,23,.88);border:2px solid #fbbf24;color:#fde68a;font:800 22px system-ui,sans-serif;white-space:nowrap;max-width:90%;overflow:hidden;text-overflow:ellipsis;z-index:2}
+    #tele-root .tv-geo{position:relative}
+    #tele-root .tv-ds{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:28px}
+    #tele-root .tv-ds-g{padding:24px;border-radius:24px;background:#0b1222;border:1px solid #1e293b;text-align:center}
+    #tele-root .tv-ds-temps{font:900 150px/1.05 ui-monospace,monospace;color:#fde68a;text-shadow:0 0 40px rgba(253,230,138,.35);margin:8px 0}
+    #tele-root .tv-ds-temps.urgent{color:#f87171;text-shadow:0 0 50px rgba(248,113,113,.6);animation:tvPulse 1s infinite}
+    #tele-root .tv-ds-err{display:flex;justify-content:center;gap:18px;margin:6px 0 20px}
+    #tele-root .tv-ds-err i{width:58px;height:58px;border-radius:50%;display:flex;align-items:center;justify-content:center;font:900 26px system-ui;font-style:normal;color:#334155;background:#020617;border:3px solid #334155}
+    #tele-root .tv-ds-err i.on{color:#fff;background:#dc2626;border-color:#fca5a5;box-shadow:0 0 26px rgba(239,68,68,.8)}
+    #tele-root .tv-ds-dem{display:flex;align-items:center;justify-content:center;gap:14px;font-size:26px;text-align:left}
+    #tele-root .tv-ds-camp{margin-top:14px;font-size:20px;color:#facc15}
+    #tele-root .tv-ds-note{margin-top:16px;font-size:16px;color:#64748b}
+    #tele-root .tv-ds-mods{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:12px}
+    #tele-root .tv-ds-mod{display:flex;align-items:center;gap:10px;padding:12px 14px;border-radius:14px;background:#0b1222;border:1px solid #1e293b;font-size:19px;font-weight:700}
+    #tele-root .tv-ds-mod em{margin-left:auto;font-style:normal;color:#64748b;font-size:14px}
+    #tele-root .tv-ds-mod.fait{border-color:rgba(52,211,153,.6);background:rgba(6,78,59,.35);color:#a7f3d0}
+    #tele-root .tv-ds-mod.besoin{opacity:.7;border-style:dashed}
+    #tele-root .tv-ds-fin{position:fixed;inset:0;z-index:5;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;animation:tvEntre .5s ease both}
+    #tele-root .tv-ds-fin.ok{background:radial-gradient(ellipse at center,rgba(6,78,59,.92),rgba(2,6,23,.96))}
+    #tele-root .tv-ds-fin.boum{background:radial-gradient(ellipse at center,rgba(220,38,38,.9),rgba(69,10,10,.97));animation:tvBoum .7s ease-out both}
+    #tele-root .tv-ds-fin .i{font-size:150px;line-height:1}
+    #tele-root .tv-ds-fin h1{font:900 96px system-ui,sans-serif;letter-spacing:.06em;margin:10px 0;color:#fff}
+    #tele-root .tv-ds-fin p{font-size:30px;color:#e2e8f0}
+    @keyframes tvBoum{0%{opacity:0;transform:scale(1.4)}20%{opacity:1;background:#fff}100%{transform:none}}
     @keyframes tvEntre{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
     @keyframes tvPulse{50%{opacity:.45}}
     @media (max-width:700px){#tele-root .tv-salon,#tele-root .tv-deux{grid-template-columns:1fr}#tele-root .tv-jeu{zoom:1}}`;
