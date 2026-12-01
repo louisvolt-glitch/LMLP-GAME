@@ -855,8 +855,9 @@ function magHostTick() {
 }
 
 // ============================ 4) AFFICHAGE ============================
-const MAG_RO = 352, MAG_RB = 330, MAG_RI = 236, MAG_C = 360;
-function magPt(r, deg) { const a = deg * Math.PI / 180; return [MAG_C + r * Math.sin(a), MAG_C - r * Math.cos(a)]; }
+const MAG_RO = 362, MAG_RB = 330, MAG_RI = 236, MAG_C = 360;
+// case 0 (Station Mère) en bas, côté joueurs ; on tourne dans le sens des aiguilles d'une montre
+function magPt(r, deg) { const a = deg * Math.PI / 180; return [MAG_C - r * Math.sin(a), MAG_C + r * Math.cos(a)]; }
 function magArc(r1, r2, a0, a1) {
     const p = (r, a) => magPt(r, a).map(v => v.toFixed(1)).join(' ');
     return `M${p(r2, a0)} A${r2} ${r2} 0 0 1 ${p(r2, a1)} L${p(r1, a1)} A${r1} ${r1} 0 0 0 ${p(r1, a0)} Z`;
@@ -870,7 +871,9 @@ function magColor(s, name) { const p = s.players[name]; return p ? MAG_TOKEN_COL
 // ou des lieux de l'espace (station, portails, relais, balises...) reliés par une route orbitale.
 // La géométrie reste celle de l'ancien anneau : la case i est à l'angle i × 10°, les pions circulent à l'intérieur.
 // (L'ancien plateau en anneau est conservé dans sauvegardes/magnat-plateau-anneau.js.)
-const MAG_RP = 268;                    // rayon de la route orbitale où sont posés planètes et lieux
+const MAG_RP = 290;                    // rayon où sont posés planètes et lieux (bande extérieure du plateau 3D, juste au-delà de l'anneau lumineux)
+const MAG_RN = 338;                    // rayon des cartouches (nom + prix), sur le rebord extérieur
+const MAG_RT = 222;                    // rayon de la bande où marchent les pions (bande du milieu)
 function magPlaneteR(sp) { const c = MAG_SPACES[sp]; return c.t === 'prop' ? 14 + (c.p - 60) / 290 * 5 : 16; }
 function magTeinte(hex, k) {           // éclaircit (k > 0) ou assombrit (k < 0) une couleur
     const n = parseInt(hex.slice(1), 16), ch = [n >> 16, (n >> 8) & 255, n & 255].map(v => Math.round(k >= 0 ? v + (255 - v) * k : v * (1 + k)));
@@ -929,7 +932,7 @@ function magLieuSvg(sp, x, y) {
     return d;
 }
 function magBoardSvg() {
-    let lieux = '', hits = '', defs = '', bords = '';
+    let lieux = '', hits = '', defs = '', bords = '', noms = '';
     Object.keys(MAG_FAMILIES).forEach(f => {
         const col = MAG_FAMILIES[f].color;
         defs += `<radialGradient id="mag-pl-${f}" cx="34%" cy="30%" r="80%"><stop offset="0%" stop-color="${magTeinte(col, 0.6)}"/><stop offset="45%" stop-color="${col}"/><stop offset="100%" stop-color="${magTeinte(col, -0.62)}"/></radialGradient>`;
@@ -941,16 +944,23 @@ function magBoardSvg() {
             bords += `<path d="${magArc(349, 353, th - 4.6, th + 4.6)}" fill="${MAG_FAMILIES[c.f].color}" opacity=".9"/>`;
             lieux += magPlaneteSvg(i, x, y);
         } else lieux += magLieuSvg(i, x, y);
-        // nom et prix, écrits le long du rayon, à l'extérieur de la route
+        // nom et prix : petite plaque en métal brossé vissée sur le rebord (lettres en relief, LED de la couleur de la famille)
         const words = c.n.split(' ');
-        const l1 = c.t === 'prop' ? words[0] : (words.length > 2 ? words.slice(0, -1).join(' ') : words[0]);
-        const l2 = c.t === 'prop' ? words.slice(1).join(' ') : (words.length > 1 ? words[words.length - 1] : '');
+        const l1 = words.length > 2 ? words.slice(0, -1).join(' ') : words[0];
+        const l2 = words.length > 1 ? words[words.length - 1] : '';
         const l3 = c.p ? c.p + ' cr' : (c.t === 'tax' ? '−' + c.a + ' cr' : '');
-        const lp = magPt(318, th);
-        lieux += `<g transform="translate(${lp[0].toFixed(1)} ${lp[1].toFixed(1)}) rotate(${magTextRot(th)})" text-anchor="middle" font-family="Arial, sans-serif" pointer-events="none" stroke="#020617" stroke-width="3" paint-order="stroke" stroke-linejoin="round">
-            <text y="-7" font-size="10" font-weight="bold" fill="#f8fafc">${magEsc(l1)}</text>
-            <text y="4" font-size="9.5" fill="#e2e8f0">${magEsc(l2)}</text>
-            <text id="mag-prix-${i}" y="15" font-size="9" font-weight="bold" fill="${c.p ? '#fbbf24' : '#fca5a5'}">${magEsc(l3)}</text></g>`;
+        const lp = magPt(MAG_RN, th), ccol = c.t === 'prop' ? MAG_FAMILIES[c.f].color : (MAG_LIEUX[c.t] || '#67e8f9');
+        const fs = (t, mx) => Math.min(mx, 40 / Math.max(1, t.length * 0.6)).toFixed(1), hh = 16;
+        const y1 = l2 ? (l3 ? -4.6 : -2.2) : (l3 ? -1.4 : 2.6), y2 = l3 ? 4.2 : 6.4;
+        noms += `<g transform="translate(${lp[0].toFixed(1)} ${lp[1].toFixed(1)})" text-anchor="middle" font-family="Arial, sans-serif" pointer-events="none">
+            <rect x="-24.5" y="${-hh + 1.3}" width="49" height="${hh * 2}" rx="3" fill="#000" opacity=".55"/>
+            <rect x="-24" y="${-hh}" width="48" height="${hh * 2}" rx="3" fill="url(#mag-metal)" stroke="#6b7789" stroke-width=".6"/>
+            <rect x="-23" y="${-hh + .8}" width="46" height=".8" fill="#9aa6b8" opacity=".7"/>
+            <circle cx="-20.5" cy="${-hh + 3.6}" r=".9" fill="#8a96a8"/><circle cx="20.5" cy="${-hh + 3.6}" r=".9" fill="#8a96a8"/>
+            <text y="${y1}" font-size="${fs(l1, 8.2)}" font-weight="900" fill="#dbe5f0" filter="url(#mag-grave)">${magEsc(l1.toUpperCase())}</text>
+            ${l2 ? `<text y="${y2}" font-size="${fs(l2, 7.4)}" font-weight="700" fill="#b8c4d2" filter="url(#mag-grave)">${magEsc(l2.toUpperCase())}</text>` : ''}
+            <text id="mag-prix-${i}" y="11.6" font-size="${fs(l3 || 'x', 6.8)}" font-weight="900" font-family="ui-monospace, monospace" fill="${c.p ? '#fbbf24' : '#fca5a5'}">${magEsc(l3)}</text>
+            <rect x="-18" y="${hh - 2.6}" width="36" height="1.6" rx=".8" fill="${ccol}" filter="url(#mag-led)"/></g>`;
         hits += `<path data-sp="${i}" d="${magArc(MAG_RI, MAG_RO, th - 5, th + 5)}" fill="transparent" style="cursor:pointer"/>`;
     });
     return `<svg id="mag-svg" viewBox="0 0 720 720" style="position:relative;width:100%;height:100%;display:block">
@@ -958,14 +968,18 @@ function magBoardSvg() {
             <radialGradient id="mag-ombre" cx="34%" cy="30%" r="78%"><stop offset="55%" stop-color="rgba(2,6,23,0)"/><stop offset="100%" stop-color="rgba(2,6,23,.6)"/></radialGradient>
             <radialGradient id="mag-nebuleuse" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="rgba(129,140,248,.85)"/><stop offset="55%" stop-color="rgba(192,132,252,.4)"/><stop offset="100%" stop-color="rgba(129,140,248,0)"/></radialGradient>
             <radialGradient id="mag-voile" cx="50%" cy="50%" r="50%"><stop offset="60%" stop-color="rgba(2,6,23,0)"/><stop offset="80%" stop-color="rgba(2,6,23,.5)"/><stop offset="100%" stop-color="rgba(2,6,23,.72)"/></radialGradient>
+            <linearGradient id="mag-metal" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5b6678"/><stop offset=".18" stop-color="#2b3444"/><stop offset=".85" stop-color="#151b26"/><stop offset="1" stop-color="#0a0e15"/></linearGradient>
+            <filter id="mag-grave"><feDropShadow dx="0" dy=".6" stdDeviation=".25" flood-color="#000" flood-opacity=".95"/></filter>
+            <filter id="mag-led" x="-50%" y="-200%" width="200%" height="500%"><feGaussianBlur stdDeviation="1.2" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
             ${defs}
         </defs>
-        <circle cx="360" cy="360" r="358" fill="url(#mag-voile)"/>
+        <g class="mag-deco"><circle cx="360" cy="360" r="358" fill="url(#mag-voile)"/>
         <circle cx="360" cy="360" r="356" fill="none" stroke="rgba(34,211,238,.45)" stroke-width="1.5"/>
-        <circle class="mag-route" cx="360" cy="360" r="${MAG_RP}" fill="none" stroke="rgba(125,211,252,.4)" stroke-width="1.6" stroke-dasharray="3 7"/>
-        ${bords}
+        <circle class="mag-route" cx="360" cy="360" r="${MAG_RT}" fill="none" stroke="rgba(125,211,252,.3)" stroke-width="1.4" stroke-dasharray="3 7"/>
+        <g id="mag-bords">${bords}</g></g>
         <g id="mag-dyn-dessous"></g>
-        ${lieux}
+        <g id="mag-lieux">${lieux}</g>
+        <g id="mag-noms">${noms}</g>
         <g id="mag-dyn"></g>
         <g id="mag-tokens"></g>
         <g id="mag-hits">${hits}</g>
@@ -979,7 +993,7 @@ const MAG_SLOTS = [48, -48, 132, -132];      // angle de chaque emplacement, mes
 function magOrbiteR(sp) { return magPlaneteR(sp) + 9.5; }
 function magSlotPt(sp, k) {
     const th = sp * 10 * Math.PI / 180, c = magPt(MAG_RP, sp * 10), R = magOrbiteR(sp), a = MAG_SLOTS[k % 4] * Math.PI / 180;
-    const ux = Math.sin(th), uy = -Math.cos(th), tx = Math.cos(th), ty = Math.sin(th);
+    const ux = -Math.sin(th), uy = Math.cos(th), tx = -Math.cos(th), ty = -Math.sin(th);
     return [c[0] + R * (Math.cos(a) * ux + Math.sin(a) * tx), c[1] + R * (Math.cos(a) * uy + Math.sin(a) * ty)];
 }
 function magStationSvg(pt, col, cls, delai) {
@@ -1038,7 +1052,7 @@ function magRenderDyn(s) {
         const th = i * 10, c = MAG_SPACES[i], o = magOwn(s, i), pt = magPt(MAG_RP, th), x = pt[0].toFixed(1), y = pt[1].toFixed(1), r = magPlaneteR(i);
         // prix d'achat, ou loyer actuel si la case appartient à quelqu'un
         const prix = document.getElementById('mag-prix-' + i);
-        if (prix) { const l = magLoyerTexte(s, i); if (prix.textContent !== l.t) prix.textContent = l.t; prix.setAttribute('fill', l.col); }
+        if (prix) { const l = magLoyerTexte(s, i); if (prix.textContent !== l.t) { prix.textContent = l.t; prix.setAttribute('font-size', Math.min(6.8, 40 / Math.max(1, l.t.length * 0.6)).toFixed(1)); } prix.setAttribute('fill', l.col); }
         if (s.ev && magEvTouche(s.ev, i)) {
             const d = MAG_EVENTS[s.ev.k];
             sous += `<circle class="mag-ev-case" cx="${x}" cy="${y}" r="${r + 15}" fill="${d.m === 0 ? 'rgba(2,6,23,.6)' : d.col + '33'}" stroke="${d.col}" stroke-width="3" ${d.m === 0 ? 'stroke-dasharray="8 6"' : ''} pointer-events="none"/>`;
@@ -1168,15 +1182,15 @@ function magTokJoue(g, cls) {          // relance une animation CSS sur le dessi
 // Saut de case en case (cases = liste des cases traversées, la dernière étant l'arrivée)
 function magTokSauts(g, st, cases, color, fini) {
     const gen = st.gen, pas = cases.length > 8 ? 135 : 185;
-    let i = 0, avant = magPt(214, st.pos * 10);
+    let i = 0, avant = magPt(MAG_RT, st.pos * 10);
     const etape = () => {
         if (st.gen !== gen) return;
         const sp = cases[i], dernier = i === cases.length - 1;
-        const pt = dernier ? st.fin : magPt(214, sp * 10);
+        const pt = dernier ? st.fin : magPt(MAG_RT, sp * 10);
         magFxTrace(avant, color);
         magTokPlace(g, pt, `transform ${pas - 25}ms cubic-bezier(.3,.6,.4,1)`);
         magTokJoue(g, 'mag-hop');
-        if (sp === 0 && st.avance) magFxTexte(magPt(214, 0), '+' + MAG.SALARY + ' cr', '#6ee7b7');
+        if (sp === 0 && st.avance) magFxTexte(magPt(MAG_RT, 0), '+' + MAG.SALARY + ' cr', '#6ee7b7');
         avant = pt; st.pos = sp; i++;
         if (dernier) setTimeout(() => { if (st.gen === gen) fini(); }, pas);
         else setTimeout(etape, pas);
@@ -1186,7 +1200,7 @@ function magTokSauts(g, st, cases, color, fini) {
 // Disparition en vrille puis réapparition à l'arrivée (saut hyperspatial, ou capture par la Patrouille en rouge)
 function magTokSaut(g, st, color, fini) {
     const gen = st.gen;
-    magFxOnde(magPt(214, st.pos * 10), color);
+    magFxOnde(magPt(MAG_RT, st.pos * 10), color);
     magTokJoue(g, 'mag-warp-out');
     setTimeout(() => {
         if (st.gen !== gen) return;
@@ -1210,9 +1224,9 @@ function magRenderTokens(s) {
         const color = magColor(s, n);
         const k = perSpace[p.pos] = (perSpace[p.pos] || 0) + 1;
         const slot = k - 1;
-        // jusqu'à 4 pions : une file vers le centre ; au-delà : deux files côte à côte
-        const two = total[p.pos] > 4;
-        const pt = magPt(214 - (two ? Math.floor(slot / 2) : slot) * 23.5, p.pos * 10 + (two ? (slot % 2 ? 4.2 : -4.2) : 0));
+        // pions de la même case : côte à côte par deux, les rangées suivantes vers le centre
+        const nb = total[p.pos], rang = Math.floor(slot / 2), seul = nb % 2 === 1 && slot === nb - 1;
+        const pt = magPt(MAG_RT - rang * 30, p.pos * 10 + (seul ? 0 : (slot % 2 ? 6 : -6)));
         let st = magTok[idx];
         const pion = magPionDe(s, n);
         if (!g || !st || st.sess !== s.startedAt || st.pion !== pion) {
@@ -1252,7 +1266,7 @@ function magRenderTokens(s) {
             else if (prison) {
                 const gen = st.gen;
                 magTokJoue(g, 'mag-tremble');
-                magFxTexte(magPt(214, depuis * 10), '🚨', '#f87171');
+                magFxTexte(magPt(MAG_RT, depuis * 10), '🚨', '#f87171');
                 setTimeout(() => { if (st.gen === gen) magTokSaut(g, st, '#f87171', fini); }, 420);
             } else if (avance === s.dice[0] + s.dice[1] || avance <= 12) {
                 const cases = []; for (let i = 1; i <= avance; i++) cases.push((depuis + i) % MAG_N);
@@ -1274,12 +1288,24 @@ function magRenderTokens(s) {
     mag3dSync(s);
 }
 
-// ============================ PIONS EN 3D ============================
-// Un canevas WebGL transparent est posé sur le plateau. Chaque pion y est un vrai modèle 3D qui suit, image par
-// image, la position et les animations (sauts, vrille, écrasement) de son pion SVG. Le moteur 3D (three.js) est
-// chargé seulement à l'ouverture de Magnat ; s'il est absent, refusé ou en panne, les pions restent des images.
+// ============================ PLATEAU ET PIONS EN 3D ============================
+// Quand le moteur 3D (three.js) est disponible, un canevas WebGL est posé SOUS le plateau SVG :
+//   - le plateau 3D (magnat-visuel/plateau.glb, généré sur Tripo puis allégé), vu incliné de 25° (vue de dessus
+//     sur téléphone), avec la galaxie qui tourne au centre ;
+//   - une forme 3D par case (planète selon sa famille, station, portail, pile de cartes, pièces, cage...) ;
+//   - les pions en vrais modèles 3D, debout sur la bande du milieu, avec ombre et socle à la couleur du joueur.
+// Le SVG reste par-dessus (cartouches des noms, propriétaires, stations, effets, clics) : une transformation CSS
+// (matrix3d) le couche exactement sur le dessus du plateau 3D, donc tout reste net et cliquable.
+// Sans moteur 3D (ou si l'utilisateur l'a désactivé), le plateau SVG en 2D s'affiche comme avant.
 const mag3d = { etat: '', items: {}, raf: 0, t0: 0, taille: 0 };
 const MAG_3D_SCRIPTS = ['https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js', 'https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js'];
+const MAG_PLATEAU = './magnat-visuel/plateau.glb';
+const MAG_Y = 0.177;                   // hauteur du dessus du plateau (le modèle fait 1 unité de large : 720 unités SVG)
+const MAG_PION_3D = 0.13; 
+// Modèles 3D des cases (facultatifs) : magnat-visuel/planetes/<nom-sans-accents>.glb, ex. citadelle-terra-nova.glb.
+// S'il existe, il remplace la forme dessinée par le code, sur le plateau et dans l'hologramme du centre.
+const MAG_PLANETES_DIR = './magnat-visuel/planetes/';
+function magSlug(n) { return n.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''); }             // hauteur d'un pion 3D (en unités du plateau)
 function mag3dVoulu() { try { return localStorage.getItem('lmlp-3d') !== '0'; } catch (e) { return true; } }
 function mag3dScript(src) {
     if (typeof sysChargerScript === 'function') return sysChargerScript(src);
@@ -1290,9 +1316,11 @@ function mag3dArret(definitif) {
     mag3d.raf = 0;
     try { if (mag3d.renderer) mag3d.renderer.dispose(); } catch (e) {}
     if (mag3d.canvas) mag3d.canvas.remove();
-    mag3d.renderer = mag3d.scene = mag3d.cam = mag3d.canvas = null;
-    mag3d.items = {};
+    mag3d.renderer = mag3d.scene = mag3d.cam = mag3d.canvas = mag3d.plateau = null;
+    mag3d.items = {}; mag3d.anims = []; mag3d.cle = ''; mag3d.formes = []; mag3d.holo = null;
     document.querySelectorAll('.mag-tok-3d').forEach(g => g.classList.remove('mag-tok-3d'));
+    const board = document.getElementById('mag-board'); if (board) board.classList.remove('mag-p3d');
+    const svg = document.getElementById('mag-svg'); if (svg) svg.style.transform = '';
     mag3d.etat = definitif ? 'non' : (mag3d.etat === 'non' ? 'non' : (window.THREE && THREE.GLTFLoader ? 'pret' : ''));
 }
 function mag3dSync(s) {
@@ -1306,13 +1334,14 @@ function mag3dSync(s) {
             const besoin = window.THREE ? MAG_3D_SCRIPTS.slice(1) : MAG_3D_SCRIPTS;
             besoin.reduce((p, src) => p.then(() => mag3dScript(src)), Promise.resolve())
                 .then(() => { mag3d.etat = window.THREE && THREE.GLTFLoader ? 'pret' : 'non'; const cur = magCurrent(); if (cur) mag3dSync(cur); })
-                .catch(err => { mag3d.etat = 'non'; console.warn('Pions 3D indisponibles, pions en images :', err && err.message); });
+                .catch(err => { mag3d.etat = 'non'; console.warn('3D indisponible, plateau en 2D :', err && err.message); });
             return;
         }
     }
     try {
         if (mag3d.canvas && !mag3d.canvas.isConnected) mag3dArret(false);      // nouveau plateau : on repart d'un canevas neuf
         if (!mag3d.canvas) mag3dInit();
+        mag3d.actif = s.order[s.turn]; mag3d.actifIdx = s.turn; mag3d.actifPos = s.players[mag3d.actif] ? s.players[mag3d.actif].pos : 0;
         // un modèle par pion présent sur le plateau
         const vus = {};
         s.order.forEach((n, idx) => {
@@ -1320,35 +1349,172 @@ function mag3dSync(s) {
             if (!g || s.players[n].out) return;
             vus[idx] = true;
             const key = g.dataset.pion, it = mag3d.items[idx];
-            if (it && it.key === key && it.g === g) return;
+            if (it) { it.nom = n; if (it.key === key && it.g === g) return; }
             if (it) mag3dRetirer(idx);
-            mag3dCharger(idx, key, g, magColor(s, n));
+            mag3dCharger(idx, key, g, magColor(s, n), n);
         });
         Object.keys(mag3d.items).forEach(idx => { if (!vus[idx]) mag3dRetirer(idx); });
         if (!mag3d.raf) mag3d.raf = requestAnimationFrame(mag3dImage);
     } catch (err) {
-        console.warn('Pions 3D désactivés :', err);
+        console.warn('3D désactivée :', err);
         mag3dArret(true);
     }
 }
+const mag3dLin = c => new THREE.Color(c).convertSRGBToLinear();
+function mag3dMat(c, o) { return new THREE.MeshStandardMaterial(Object.assign({ color: mag3dLin(c), roughness: .5, metalness: .15 }, o || {})); }
+// position 3D d'un point du SVG (720 × 720) posé sur le dessus du plateau
+function mag3dMonde(x, y) { return new THREE.Vector3((x - 360) / 720, MAG_Y, (y - 360) / 720); }
+function mag3dPetit() { const b = document.getElementById('mag-board'); return document.body.classList.contains('mob') || !!(b && b.clientWidth < 520); }
 function mag3dInit() {
-    const board = document.getElementById('mag-board'), svg = document.getElementById('mag-svg');
+    const svg = document.getElementById('mag-svg');
     const canvas = document.createElement('canvas');
     canvas.id = 'mag-3d';
     canvas.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none';
-    svg.insertAdjacentElement('afterend', canvas);
+    svg.insertAdjacentElement('beforebegin', canvas);      // sous le SVG : les cartouches et les clics restent par-dessus
     const renderer = new THREE.WebGLRenderer({ canvas: canvas, alpha: true, antialias: true });
     renderer.setClearColor(0x000000, 0);
     if ('outputEncoding' in renderer) renderer.outputEncoding = THREE.sRGBEncoding;
-    // repère du plateau : x vers la droite, y vers le bas (comme le SVG, 720 × 720) ; la profondeur suit y
-    const cam = new THREE.OrthographicCamera(0, 720, 0, -720, -2000, 2000);
-    cam.position.set(0, 0, 1000);
+    renderer.shadowMap.enabled = !mag3dPetit(); renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     const scene = new THREE.Scene();
-    scene.add(new THREE.HemisphereLight(0xffffff, 0x3a4a6a, 1.05));
-    const sun = new THREE.DirectionalLight(0xffffff, 1.15); sun.position.set(0.5, 0.9, 1.2); scene.add(sun);
-    const rim = new THREE.DirectionalLight(0x7dd3fc, 0.45); rim.position.set(-1, 0.3, -0.6); scene.add(rim);
+    scene.add(new THREE.HemisphereLight(0xdbeeff, 0x1a2440, 1.0));
+    const sun = new THREE.DirectionalLight(0xffffff, 1.25); sun.position.set(-0.5, 1.8, 0.7);
+    sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); sun.shadow.bias = -0.0006;
+    Object.assign(sun.shadow.camera, { left: -.6, right: .6, top: .6, bottom: -.6, near: .1, far: 4 });
+    scene.add(sun);
+    const rim = new THREE.DirectionalLight(0x7dd3fc, 0.4); rim.position.set(0.8, 0.5, -1); scene.add(rim);
+    const cam = new THREE.PerspectiveCamera(28, 1, 0.05, 20);
     mag3d.canvas = canvas; mag3d.renderer = renderer; mag3d.cam = cam; mag3d.scene = scene; mag3d.taille = 0; mag3d.t0 = performance.now();
+    mag3d.anims = []; mag3d.cle = ''; mag3d.formes = []; mag3d.holo = null;
     canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); mag3dArret(true); });
+    // le plateau : tant qu'il n'est pas chargé, le plateau 2D reste affiché
+    new THREE.GLTFLoader().load(MAG_PLATEAU, gltf => {
+        if (mag3d.scene !== scene) return;
+        gltf.scene.traverse(o => { if (o.isMesh) { o.receiveShadow = true; o.castShadow = true; } });
+        scene.add(gltf.scene);
+        mag3dDecor(scene);
+        mag3d.plateau = gltf.scene; mag3d.taille = 0;      // recalcule caméra et calage du SVG
+        const board = document.getElementById('mag-board'); if (board) board.classList.add('mag-p3d');
+    }, undefined, err => { console.warn('Plateau 3D non chargé : plateau en 2D.', err && err.message); mag3dArret(true); });
+}
+// Galaxie au centre et une forme 3D par case
+function mag3dDecor(scene) {
+    const tex = u => { const t = new THREE.TextureLoader().load(u); t.encoding = THREE.sRGBEncoding; return t; };
+    const gal = new THREE.Mesh(new THREE.CircleGeometry(0.228, 96), new THREE.MeshBasicMaterial({ map: tex('./magnat-visuel/galaxie.webp'), transparent: true, opacity: .6, depthWrite: false }));
+    gal.rotation.x = -Math.PI / 2; gal.position.y = MAG_Y + 0.0015; scene.add(gal);
+    mag3d.anims.push(dt => { gal.rotation.z += dt * 0.0175; });
+    const dos = { a: tex(MAG_CARD_DIR + 'dos-transmission.jpg'), b: tex(MAG_CARD_DIR + 'dos-cargaison.jpg') };
+    MAG_SPACES.forEach((c, i) => {
+        const pt = magPt(MAG_RP, i * 10), g = new THREE.Group(), M = mag3dMat;
+        const ajoute = (geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x || 0, y || 0, z || 0); m.castShadow = true; g.add(m); return m; };
+        if (c.t === 'prop') {
+            const col = MAG_FAMILIES[c.f].color, r = magPlaneteR(i) / 720 * 1.15;
+            if (c.f === 'A') ajoute(new THREE.DodecahedronGeometry(r, 0), M(col, { roughness: .9, flatShading: true }), 0, r + .003);
+            else ajoute(new THREE.SphereGeometry(r, 32, 20), M(col, { emissive: mag3dLin(col), emissiveIntensity: .15 }), 0, r + .003);
+            if (c.f === 'B') ajoute(new THREE.SphereGeometry(r * 1.25, 32, 16, 0, Math.PI * 2, 0, Math.PI / 2), M('#e0f2fe', { transparent: true, opacity: .35, roughness: .1 }), 0, r * .6);
+            if (c.f === 'C' || c.f === 'G') { const a = ajoute(new THREE.TorusGeometry(r * 1.45, r * .12, 8, 48), M(c.f === 'G' ? '#bae6fd' : '#c4b5fd', { metalness: .5, roughness: .4 }), 0, r + .003); a.rotation.x = 1.25; }
+            if (c.f === 'D') ajoute(new THREE.SphereGeometry(r * 1.02, 20, 12), M('#7c2d12', { wireframe: true, emissive: mag3dLin('#f97316'), emissiveIntensity: .8 }), 0, r + .003);
+            if (c.f === 'E') for (let k = 0; k < 4; k++) ajoute(new THREE.BoxGeometry(.005, .008 + k * .003, .005), M('#fecdd3', { emissive: mag3dLin('#fb7185'), emissiveIntensity: .4 }), Math.cos(k * 1.6) * r * .55, r * 1.9 + k * .0015, Math.sin(k * 1.6) * r * .55);
+            if (c.f === 'F') ajoute(new THREE.SphereGeometry(r * .32, 12, 8), M('#ecfccb'), r * 1.25, r * 1.7, 0);
+        } else if (c.t === 'start') {
+            ajoute(new THREE.CylinderGeometry(.018, .022, .012, 24), M('#cbd5e1', { metalness: .7 }), 0, .006);
+            const t = ajoute(new THREE.TorusGeometry(.026, .004, 8, 40), M('#38bdf8', { emissive: mag3dLin('#38bdf8'), emissiveIntensity: .8 }), 0, .014); t.rotation.x = Math.PI / 2;
+            mag3d.anims.push(dt => { t.rotation.z += dt * .6; });
+            ajoute(new THREE.ConeGeometry(.006, .03, 12), M('#f1f5f9'), 0, .03);
+        } else if (c.t === 'portal') {
+            const t = ajoute(new THREE.TorusGeometry(.017, .0045, 12, 40), M('#a5f3fc', { emissive: mag3dLin('#22d3ee'), emissiveIntensity: 1 }), 0, .022);
+            const v = ajoute(new THREE.CircleGeometry(.014, 32), new THREE.MeshBasicMaterial({ color: mag3dLin('#7c3aed'), transparent: true, opacity: .7, side: THREE.DoubleSide }), 0, .022);
+            v.castShadow = false; mag3d.anims.push(dt => { t.rotation.z += dt * 1.4; });
+        } else if (c.t === 'card') {
+            for (let k = 0; k < 3; k++) {
+                const fond = M('#0f172a'), m = ajoute(new THREE.BoxGeometry(.026, .0025, .036), [fond, fond, new THREE.MeshBasicMaterial({ map: dos[c.d] }), fond, fond, fond], 0, .0015 + k * .003);
+                m.rotation.y = k * .12;
+            }
+        } else if (c.t === 'tax') {
+            for (let k = 0; k < 5; k++) ajoute(new THREE.CylinderGeometry(.009, .009, .003, 24), M('#fbbf24', { metalness: .9, roughness: .3 }), (k % 2) * .004, .0015 + k * .0032);
+            ajoute(new THREE.CylinderGeometry(.009, .009, .003, 24), M('#fbbf24', { metalness: .9, roughness: .3 }), .016, .0015, .006);
+        } else if (c.t === 'jail') {
+            const geo = new THREE.BoxGeometry(.026, .022, .026);
+            ajoute(geo, M('#7f1d1d', { transparent: true, opacity: .25 }), 0, .011);
+            const e = new THREE.LineSegments(new THREE.EdgesGeometry(geo), new THREE.LineBasicMaterial({ color: '#f87171' })); e.position.y = .011; g.add(e);
+            for (let k = -1; k <= 1; k++) ajoute(new THREE.CylinderGeometry(.0012, .0012, .022, 6), M('#fca5a5', { emissive: mag3dLin('#ef4444'), emissiveIntensity: .6 }), k * .008, .011, .013);
+        } else if (c.t === 'gojail') {
+            ajoute(new THREE.CylinderGeometry(.012, .014, .008, 20), M('#334155'), 0, .004);
+            const l = ajoute(new THREE.SphereGeometry(.01, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2), M('#ef4444', { emissive: mag3dLin('#ef4444'), emissiveIntensity: 1.2, transparent: true, opacity: .9 }), 0, .008);
+            mag3d.anims.push((dt, t) => { l.material.emissiveIntensity = .6 + Math.abs(Math.sin(t * 3)) * 1.2; });
+        } else if (c.t === 'free') {
+            const m = ajoute(new THREE.OctahedronGeometry(.016), M('#c084fc', { emissive: mag3dLin('#a855f7'), emissiveIntensity: .7, flatShading: true }), 0, .024); m.scale.y = 1.5;
+            mag3d.anims.push((dt, t) => { m.rotation.y += dt * .8; m.position.y = .024 + Math.sin(t * 1.5) * .003; });
+        } else if (c.t === 'net') {
+            const sol = c.i === '🔆';
+            ajoute(new THREE.CylinderGeometry(.003, .004, .02, 8), M('#cbd5e1', { metalness: .7 }), 0, .01);
+            const d = ajoute(new THREE.SphereGeometry(.016, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2.6), M(sol ? '#fde047' : '#93c5fd', { side: THREE.DoubleSide, metalness: .5, emissive: mag3dLin(sol ? '#facc15' : '#3b82f6'), emissiveIntensity: .4 }), 0, .03);
+            d.rotation.x = Math.PI * .8;
+        }
+        g.position.copy(mag3dMonde(pt[0], pt[1])); g.lookAt(0, MAG_Y, 0);
+        scene.add(g); mag3d.formes[i] = g;
+    });
+    // modèles Tripo des cases (un fichier par nom ; les cases de même nom partagent le modèle)
+    const parNom = {};
+    MAG_SPACES.forEach((c, i) => { const k = magSlug(c.n); (parNom[k] = parNom[k] || []).push(i); });
+    Object.keys(parNom).forEach(k => {
+        new THREE.GLTFLoader().load(MAG_PLANETES_DIR + k + '.glb', gltf => {
+            if (mag3d.scene !== scene) return;
+            parNom[k].forEach(i => {
+                const g = mag3d.formes[i], c = MAG_SPACES[i]; if (!g) return;
+                const m = gltf.scene.clone(true), bb = new THREE.Box3().setFromObject(m), t = bb.getSize(new THREE.Vector3());
+                const taille = c.t === 'prop' ? (magPlaneteR(i) / 720) * 2.9 : 0.045;      // les colonies chères sont un peu plus grosses
+                const k2 = taille / Math.max(t.x, t.y, t.z, 1e-6); m.scale.setScalar(k2);
+                const bb2 = new THREE.Box3().setFromObject(m), ctr = bb2.getCenter(new THREE.Vector3());
+                m.position.set(-ctr.x, -bb2.min.y + .002, -ctr.z);
+                m.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+                while (g.children.length) g.remove(g.children[0]);
+                g.add(m); g.userData.modele = true;
+                if (mag3d.holo && mag3d.holo.sp === i) { mag3d.holo.sp = -1; }      // l'hologramme reprend le vrai modèle
+            });
+        }, undefined, () => {});      // pas de fichier : la forme dessinée par le code reste
+    });
+}
+// ---------- Hologramme du centre : la case où se trouve le joueur actif ----------
+function mag3dHoloMat(col) {
+    return new THREE.ShaderMaterial({
+        uniforms: { t: { value: 0 }, c: { value: new THREE.Color(col).lerp(new THREE.Color('#38e1ff'), 0.5) }, a: { value: 1 } },
+        vertexShader: 'varying vec3 vN; varying vec3 vV; varying float vY; void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vY = w.y; vN = normalize(mat3(modelMatrix) * normal); vV = normalize(cameraPosition - w.xyz); gl_Position = projectionMatrix * viewMatrix * w; }',
+        fragmentShader: 'uniform float t; uniform vec3 c; uniform float a; varying vec3 vN; varying vec3 vV; varying float vY; void main(){ float f = pow(1.0 - abs(dot(normalize(vN), vV)), 2.0); float l = 0.55 + 0.45 * step(0.45, fract(vY * 240.0 - t * 1.6)); gl_FragColor = vec4(c * (0.55 + f), (0.1 + f * 0.7) * l * a); }',
+        transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide
+    });
+}
+const MAG_HOLO_Z = -0.105;      // le projecteur est un peu en arrière du centre : la fiche d'info se lit dessous
+function mag3dHolo(sp) {
+    const sc = mag3d.scene; if (!sc || !mag3d.formes || !mag3d.formes[sp]) return;
+    let H = mag3d.holo;
+    if (!H) {
+        H = mag3d.holo = { sp: -1, t0: 0, grp: new THREE.Group(), mats: [] };
+        H.grp.position.set(0, MAG_Y + 0.075, MAG_HOLO_Z); sc.add(H.grp);
+        const add = (m, y) => { m.position.set(0, MAG_Y + y, MAG_HOLO_Z); sc.add(m); return m; };
+        H.cone = add(new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.018, 0.075, 48, 1, true), new THREE.MeshBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: .1, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, depthWrite: false })), 0.0375);
+        const socle = add(new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.03, 0.006, 40), mag3dMat('#1e293b', { metalness: .8, roughness: .35 })), 0.003); socle.castShadow = true;
+        const anneau = add(new THREE.Mesh(new THREE.TorusGeometry(0.021, 0.0025, 8, 40), new THREE.MeshBasicMaterial({ color: 0x67e8f9 })), 0.0065); anneau.rotation.x = Math.PI / 2;
+        mag3d.anims.push((dt, t) => {
+            const k = Math.min(1, (t - H.t0) / 0.45), e = 1 - Math.pow(1 - k, 3);
+            H.grp.scale.setScalar(Math.max(0.001, e)); H.grp.rotation.y += dt * 0.5;
+            const fl = k < 1 ? (Math.random() < .5 ? .3 : 1) : (Math.random() < .015 ? .45 : 1);
+            H.mats.forEach(m => { m.uniforms.t.value = t; m.uniforms.a.value = fl; });
+            H.cone.material.opacity = .08 + Math.sin(t * 7) * .015;
+        });
+    }
+    if (H.sp === sp) return;
+    H.sp = sp; H.t0 = (performance.now() - mag3d.t0) / 1000;
+    while (H.grp.children.length) H.grp.remove(H.grp.children[0]);
+    const c = MAG_SPACES[sp], col = c.t === 'prop' ? MAG_FAMILIES[c.f].color : (MAG_LIEUX[c.t] || '#67e8f9');
+    const copie = mag3d.formes[sp].clone(true); copie.position.set(0, 0, 0); copie.rotation.set(0, 0, 0); copie.scale.set(1, 1, 1);
+    const mat = mag3dHoloMat(col); H.mats = [mat];
+    copie.traverse(o => { if (o.isMesh) { o.material = mat; o.castShadow = false; } else if (o.isLineSegments) o.material = new THREE.LineBasicMaterial({ color: 0x67e8f9, transparent: true, opacity: .6 }); });
+    const bb = new THREE.Box3().setFromObject(copie), t = bb.getSize(new THREE.Vector3()), k = 0.11 / Math.max(t.x, t.y, t.z, 1e-6);
+    copie.scale.setScalar(k);
+    const bb2 = new THREE.Box3().setFromObject(copie), ctr = bb2.getCenter(new THREE.Vector3());
+    copie.position.sub(ctr);
+    H.grp.add(copie);
+    const cur = magCurrent(); if (cur) magRenderCenter(cur);      // la fiche suit l'hologramme
 }
 function mag3dRetirer(idx) {
     const it = mag3d.items[idx];
@@ -1357,26 +1523,30 @@ function mag3dRetirer(idx) {
     if (it.g) it.g.classList.remove('mag-tok-3d');
     delete mag3d.items[idx];
 }
-function mag3dCharger(idx, key, g, color) {
+function mag3dCharger(idx, key, g, color, nom) {
     const info = magPionInfo(key);
     if (!info) return;
-    const it = mag3d.items[idx] = { key: key, g: g, pivot: null, mixer: null, pret: false };
+    const it = mag3d.items[idx] = { key: key, g: g, nom: nom, pivot: null, mixer: null, pret: false };
     new THREE.GLTFLoader().load(MAG_PIONS_DIR + key + '.glb', gltf => {
         if (mag3d.items[idx] !== it || !mag3d.scene) return;      // pion changé ou retiré pendant le chargement
         const obj = gltf.scene, bb = info.bb;
         const larg = Math.max(bb[3] - bb[0], bb[5] - bb[2]), haut = bb[4] - bb[1];
-        const k = MAG_PION_TAILLE / Math.max(haut, larg * 0.9, 1e-6);
+        const k = MAG_PION_3D / Math.max(haut, larg * 0.8, 1e-6);
         obj.scale.setScalar(k);
-        obj.position.set(-(bb[0] + bb[3]) / 2 * k, -bb[1] * k, -(bb[2] + bb[5]) / 2 * k);      // centré, les pieds à l'origine
-        obj.traverse(o => { o.frustumCulled = false; });
+        obj.position.set(-(bb[0] + bb[3]) / 2 * k, -bb[1] * k + 0.005, -(bb[2] + bb[5]) / 2 * k);      // centré, les pieds sur le socle
+        obj.traverse(o => { o.frustumCulled = false; if (o.isMesh) o.castShadow = true; });
         const tour = new THREE.Group(); tour.add(obj);                     // tourne sur lui-même
-        const pivot = new THREE.Group(); pivot.add(tour);                 // posé sur la case, légèrement penché vers le joueur
-        pivot.rotation.x = 0.32;
-        it.pivot = pivot; it.tour = tour;
+        const pivot = new THREE.Group(); pivot.add(tour);                 // posé sur sa case
+        // socle à la couleur du joueur + halo quand c'est son tour
+        const socle = new THREE.Mesh(new THREE.CylinderGeometry(.024, .027, .005, 40), mag3dMat(color, { emissive: mag3dLin(color), emissiveIntensity: .6 }));
+        socle.position.y = .0025; socle.receiveShadow = true; pivot.add(socle);
+        const halo = new THREE.Mesh(new THREE.RingGeometry(.03, .038, 48), new THREE.MeshBasicMaterial({ color: mag3dLin('#ffffff'), transparent: true, opacity: .8, side: THREE.DoubleSide, depthWrite: false }));
+        halo.rotation.x = -Math.PI / 2; halo.position.y = .001; pivot.add(halo);
+        it.pivot = pivot; it.tour = tour; it.halo = halo;
         if (gltf.animations && gltf.animations.length) { it.mixer = new THREE.AnimationMixer(obj); it.mixer.clipAction(gltf.animations[0]).play(); }
         mag3d.scene.add(pivot);
         it.pret = true;
-        g.classList.add('mag-tok-3d');      // l'image 2D du pion est masquée, le disque de couleur reste comme socle
+        g.classList.add('mag-tok-3d');      // en mode plateau 3D, le pion SVG (image et disque) est masqué
     }, undefined, err => { console.warn('Modèle 3D non chargé (' + key + ') : le pion reste en image.', err && err.message); });
 }
 function mag3dMatrice(el) {
@@ -1384,6 +1554,32 @@ function mag3dMatrice(el) {
     if (!t || t === 'none') return [1, 0, 0, 1, 0, 0];
     const v = t.slice(t.indexOf('(') + 1, -1).split(',').map(Number);
     return v.length === 6 ? v : [v[0], v[1], v[4], v[5], v[12], v[13]];
+}
+// Transformation projective (matrix3d) qui envoie le carré w × w du SVG sur les 4 coins projetés du plateau
+function mag3dHomographie(w, q) {
+    const src = [[0, 0], [w, 0], [w, w], [0, w]], A = [], b = [];
+    for (let i = 0; i < 4; i++) {
+        const [x, y] = src[i], [u, v] = q[i];
+        A.push([x, y, 1, 0, 0, 0, -u * x, -u * y]); b.push(u);
+        A.push([0, 0, 0, x, y, 1, -v * x, -v * y]); b.push(v);
+    }
+    for (let c = 0; c < 8; c++) {      // élimination de Gauss
+        let piv = c; for (let r = c + 1; r < 8; r++) if (Math.abs(A[r][c]) > Math.abs(A[piv][c])) piv = r;
+        [A[c], A[piv]] = [A[piv], A[c]]; [b[c], b[piv]] = [b[piv], b[c]];
+        for (let r = 0; r < 8; r++) if (r !== c) { const f = A[r][c] / A[c][c]; for (let k = c; k < 8; k++) A[r][k] -= f * A[c][k]; b[r] -= f * b[c]; }
+    }
+    const h = b.map((v, i) => v / A[i][i]);
+    return `matrix3d(${[h[0], h[3], 0, h[6], h[1], h[4], 0, h[7], 0, 0, 1, 0, h[2], h[5], 0, 1].map(v => +v.toFixed(8)).join(',')})`;
+}
+// Caméra : plateau incliné de 25° (vue de dessus sur petit écran), puis calage du SVG sur le dessus du plateau
+function mag3dCamera(w) {
+    const cam = mag3d.cam, inc = (mag3dPetit() ? 0 : 25) * Math.PI / 180, d = 2.12;
+    cam.aspect = 1; cam.position.set(0, MAG_Y + Math.cos(inc) * d, Math.sin(inc) * d); cam.lookAt(0, MAG_Y, inc ? 0.012 : 0);
+    cam.updateProjectionMatrix(); cam.updateMatrixWorld();
+    const coins = [[0, 0], [720, 0], [720, 720], [0, 720]].map(([x, y]) => { const v = mag3dMonde(x, y).project(cam); return [(v.x + 1) / 2 * w, (1 - v.y) / 2 * w]; });
+    const svg = document.getElementById('mag-svg');
+    if (svg) { svg.style.transformOrigin = '0 0'; svg.style.transform = mag3d.plateau ? mag3dHomographie(w, coins) : ''; }
+    mag3d.renderer.shadowMap.enabled = !mag3dPetit();
 }
 function mag3dImage(now) {
     mag3d.raf = 0;
@@ -1396,8 +1592,10 @@ function mag3dImage(now) {
             mag3d.taille = w;
             mag3d.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, document.body.classList.contains('mob') ? 1.5 : 2));
             mag3d.renderer.setSize(w, w, false);
+            mag3dCamera(w);
         }
         const t = (now - mag3d.t0) / 1000;
+        (mag3d.anims || []).forEach(f => f(dt, t));
         Object.keys(mag3d.items).forEach(idx => {
             const it = mag3d.items[idx];
             if (!it.pret) return;
@@ -1407,17 +1605,22 @@ function mag3dImage(now) {
             const mi = inn ? mag3dMatrice(inn) : [1, 0, 0, 1, 0, 0];        // saut, écrasement, vrille en cours
             const sx = Math.hypot(mi[0], mi[1]), sy = Math.hypot(mi[2], mi[3]), rot = Math.atan2(mi[1], mi[0]);
             const op = inn ? parseFloat(getComputedStyle(inn).opacity) : 1;
-            const x = m[4] + mi[4], y = m[5] + mi[5] * 1.6 + 13;            // les pieds un peu sous le centre du socle
+            const p = mag3dMonde(m[4] + mi[4], m[5]);
             it.pivot.visible = op > 0.03 && sx > 0.02;
-            it.pivot.position.set(x, -y, y * 0.6);                          // plus bas sur le plateau = devant
+            it.pivot.position.set(p.x, MAG_Y + Math.max(0, -mi[5]) / 720 * 2.4, p.z);      // un saut SVG vers le haut = un bond en l'air
             it.pivot.scale.set(sx, sy, sx);
-            it.tour.rotation.y = -0.5 + Math.sin(t * 0.9 + idx * 1.7) * 0.45 + rot * 2;
+            it.tour.rotation.y = Math.sin(t * 0.9 + idx * 1.7) * 0.45 + rot * 2;
+            if (it.halo) { it.halo.visible = it.nom === mag3d.actif; it.halo.material.opacity = .45 + Math.abs(Math.sin(t * 2.4)) * .5; }
             if (it.mixer) it.mixer.update(dt);
         });
-        mag3d.renderer.render(mag3d.scene, mag3d.cam);
+        if (mag3d.plateau && mag3d.formes && mag3d.formes.length) {
+            const st = magTok[mag3d.actifIdx];
+            if (!(st && st.occupe) && (!mag3d.holo || mag3d.holo.sp !== mag3d.actifPos)) mag3dHolo(mag3d.actifPos);
+        }
+        if (mag3d.plateau) mag3d.renderer.render(mag3d.scene, mag3d.cam);
         mag3d.raf = requestAnimationFrame(mag3dImage);
     } catch (err) {
-        console.warn('Pions 3D désactivés :', err);
+        console.warn('3D désactivée :', err);
         mag3dArret(true);
     }
 }
@@ -1548,13 +1751,40 @@ function magRenderCenter(s) {
     const rolled = s.rollSeq !== magUI.lastRoll;
     magUI.lastRoll = s.rollSeq;
     const card = s.card ? MAG_CARDS[s.card.d] && MAG_CARDS[s.card.d][s.card.i] : null;
+    const tempsRestant = s.dl ? '⏱ ' + Math.max(0, Math.ceil((s.dl - Date.now()) / 1000)) + ' s' : '';
+    const carteHtml = card ? `<div style="margin-top:5px;max-width:84%;font-size:10px;line-height:1.25;color:#0f172a;background:${s.card.d === 'a' ? '#a5f3fc' : '#fde68a'};border-radius:8px;padding:5px 7px"><b>${s.card.d === 'a' ? '📡' : '📦'} ${MAG_DECK_NAMES[s.card.d]}</b> — ${magEsc(card.txt)}</div>` : '';
+    // Plateau 3D : fiche « scan » de la case montrée en hologramme, sous le projecteur
+    const board = document.getElementById('mag-board');
+    if (board && board.classList.contains('mag-p3d') && mag3d.holo && mag3d.holo.sp >= 0) {
+        const sp = mag3d.holo.sp, c = MAG_SPACES[sp], col = c.t === 'prop' ? MAG_FAMILIES[c.f].color : (MAG_LIEUX[c.t] || '#67e8f9');
+        const type = c.t === 'prop' ? MAG_FAMILIES[c.f].name : ({ start: 'Station', portal: 'Portail', net: 'Réseau', tax: 'Taxe', card: 'Cartes', jail: 'Quarantaine', free: 'Zone libre', gojail: 'Patrouille' }[c.t] || '');
+        const o = magOwn(s, sp), lignes = [];
+        let regle = '';
+        if (magOwnable(sp)) {
+            lignes.push(['Valeur', c.p + ' cr', '#fbbf24']);
+            if (o) {
+                const l = magLoyerTexte(s, sp); lignes.push(['Loyer', l.t.replace(/^loyer /, ''), l.col]);
+                if (c.t === 'prop') { const h = o.h || 0; lignes.push(['Avant-postes', h === 5 ? '🏙️ Métropole' : (h ? '🛰️'.repeat(h) : '—') + (h < 5 && h ? ' ' + '▫'.repeat(4 - h) : ''), '#e2e8f0']); }
+            } else lignes.push(['Loyer de base', (c.t === 'prop' ? magRentTable(sp)[0] + ' cr' : c.t === 'net' ? '4 × dés' : '25 cr'), '#94a3b8']);
+        } else regle = { start: `+${MAG.SALARY} cr à chaque passage`, tax: `Payez ${c.a} cr à la banque`, card: `Tirez une carte ${MAG_DECK_NAMES[c.d] || ''}`, jail: 'Simple visite… sauf si la Patrouille vous y envoie', free: 'Zone franche : rien à payer ici', gojail: 'Direction la Quarantaine !' }[c.t] || '';
+        el.innerHTML = `<div id="mag-center-in" style="width:270px;display:flex;flex-direction:column;align-items:center;margin-top:112px;zoom:${magUI.cz || 1}">
+            <div style="font:800 9px ui-monospace,monospace;letter-spacing:.3em;color:#67e8f9;text-shadow:0 0 8px #22d3ee">◈ SCAN DE LA CASE ◈</div>
+            <div style="font:900 19px Arial,sans-serif;letter-spacing:.07em;color:#e0f7ff;text-shadow:0 0 12px ${col},0 0 3px #fff;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${magEsc(c.n.toUpperCase())}</div>
+            <div style="display:flex;gap:10px;margin:2px 0 5px;font:700 10.5px Arial,sans-serif;color:#bae6fd"><span style="color:${col}">● ${magEsc(type)}</span>${magOwnable(sp) ? `<span>${o ? `Propriétaire : <b style="color:${magColor(s, o.o)}">${magEsc(o.o)}</b>` : '<b style="color:#6ee7b7">À vendre</b>'}</span>` : ''}</div>
+            ${lignes.length ? `<div style="display:grid;grid-template-columns:auto auto;gap:1px 14px;font:700 10.5px ui-monospace,monospace;color:#e2e8f0;padding:5px 12px;border:1px solid rgba(103,232,249,.5);border-radius:10px;background:rgba(8,47,73,.4);box-shadow:inset 0 0 14px rgba(34,211,238,.22)">${lignes.map(l => `<span style="color:#94a3b8">${l[0]}</span><b style="color:${l[2]};text-align:right">${magEsc(l[1])}</b>`).join('')}</div>` : ''}
+            ${regle ? `<div style="font:700 11px Arial,sans-serif;color:#e0f7ff;padding:5px 12px;border:1px solid rgba(103,232,249,.5);border-radius:10px;background:rgba(8,47,73,.4)">${magEsc(regle)}</div>` : ''}
+            <div style="display:flex;align-items:center;gap:7px;margin-top:7px" class="${rolled && s.rollSeq > 0 ? 'mag-shake' : ''}"><span style="font:900 13px Arial,sans-serif;color:${magColor(s, cur)};max-width:80px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${magEsc(cur)}</span><span style="display:flex;gap:4px;transform:scale(.8)">${magDie(s.dice[0])}${magDie(s.dice[1])}</span><span id="mag-timer" style="font:700 13px ui-monospace,monospace;color:#fbbf24">${tempsRestant}</span></div>
+            <div style="font-size:10.5px;color:#cbd5e1;max-width:90%;line-height:1.25">${magEsc(magPhaseText(s))}</div>
+            ${carteHtml}</div>`;
+        return;
+    }
     el.innerHTML = `<div id="mag-center-in" style="width:250px;display:flex;flex-direction:column;align-items:center;zoom:${magUI.cz || 1}">
         <div style="font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:#94a3b8">Tour ${s.turnCount}</div>
         <div style="font-size:17px;font-weight:900;color:${magColor(s, cur)};max-width:92%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${magEsc(cur)}</div>
         <div style="display:flex;gap:8px;margin:6px 0" class="${rolled && s.rollSeq > 0 ? 'mag-shake' : ''}">${magDie(s.dice[0])}${magDie(s.dice[1])}</div>
         <div style="font-size:11px;color:#e2e8f0;max-width:86%;line-height:1.25">${magEsc(magPhaseText(s))}</div>
-        <div id="mag-timer" style="font-family:monospace;font-size:15px;font-weight:bold;color:#fbbf24;margin-top:3px"></div>
-        ${card ? `<div style="margin-top:5px;max-width:84%;font-size:10px;line-height:1.25;color:#0f172a;background:${s.card.d === 'a' ? '#a5f3fc' : '#fde68a'};border-radius:8px;padding:5px 7px"><b>${s.card.d === 'a' ? '📡' : '📦'} ${MAG_DECK_NAMES[s.card.d]}</b> — ${magEsc(card.txt)}</div>` : ''}</div>`;
+        <div id="mag-timer" style="font-family:monospace;font-size:15px;font-weight:bold;color:#fbbf24;margin-top:3px">${tempsRestant}</div>
+        ${carteHtml}</div>`;
 }
 // ----- Cartes : piles (dos commun) et carte tirée montrée à tous -----
 const MAG_CARD_DIR = './magnat-visuel/cartes/';
@@ -2011,7 +2241,10 @@ function magOnAct(d) {
     magRender(s);
 }
 const MAG_CSS = `
-.mag-tok-3d image{visibility:hidden}
+.mag-p3d .mag-tok-3d image,.mag-p3d .mag-tok-3d .mag-tok-rond,.mag-p3d .mag-tok-3d .mag-tok-halo,.mag-p3d .mag-tok-3d text{visibility:hidden}
+.mag-p3d #mag-galaxie,.mag-p3d .mag-deco,.mag-p3d #mag-lieux{display:none}
+.mag-p3d #mag-etoiles{border-radius:0;background:radial-gradient(ellipse at 50% 50%,#0a1430 0%,#04070f 75%)}
+.mag-p3d #mag-center{background:radial-gradient(circle,rgba(2,6,23,.5) 0%,rgba(2,6,23,.25) 50%,rgba(2,6,23,0) 70%)}
 .mag-tok-in.mag-hop{animation:magHop .17s ease-out}
 .mag-tok-in.mag-land{animation:magLand .4s ease-out}
 .mag-tok-in.mag-warp-out{animation:magWarpOut .4s ease-in forwards}
