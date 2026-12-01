@@ -1,0 +1,594 @@
+// =====================================================================
+//  ÉCRAN TÉLÉ (spectateur d'affichage)
+//  Sur la télé : accueil → code du salon → « 📺 Écran télé ». La télé ne joue pas : elle n'est pas dans la
+//  liste des joueurs, elle écoute le salon et affiche le jeu en grand pendant que tout le monde joue sur
+//  son téléphone. Dans le salon, elle montre un QR code et le code pour rejoindre.
+//  Vues détaillées : Quiz (Examen de l'Académie) et tous les modes du moteur « manches »
+//  (Calcul de trajectoire, Liaison psychique, Marché noir, Simulateur de pilotage, Code d'accès du sas,
+//  Conseil de bord). Les autres modes ont une vue générale (jeu en cours + scores en direct).
+//  Données : salons/<code>/teles/<id> (présence de la télé).
+// =====================================================================
+
+const TV = { code: '', id: '', data: null, arret: null, ticker: null, cle: '', cleanups: [], mchCle: '', qrUrl: '', reveilEcran: null };
+const TV_QR_LIB = 'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js';
+const TV_SANS_DIRECT = { reflexes: '⚡ Les pilotes réagissent sur leur téléphone…' };      // manches où la télé n'imite pas le jeu
+
+function tvEsc(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+function tvArr(v) { return Array.isArray(v) ? v.filter(x => x != null) : Object.values(v || {}); }
+function tvJoueurs(d) { return Object.values((d && d.players) || {}).filter(p => p && p.name && !p.isBot); }
+function tvHTML(el, h) { if (el && el._h !== h) { el._h = h; el.innerHTML = h; } }
+function tvAvatar(d, n, s) {
+    const p = tvJoueurs(d).find(x => x.name === n), src = p && p.avatar && p.avatar.src; s = s || 44;
+    let h = 0; for (const ch of String(n)) h = (h * 31 + ch.charCodeAt(0)) % 360;
+    const st = `width:${s}px;height:${s}px;border-radius:50%;flex-shrink:0;border:3px solid hsl(${h},70%,60%)`;
+    return src ? `<img src="${tvEsc(src)}" alt="" style="${st};object-fit:cover">`
+        : `<span style="${st};display:inline-flex;align-items:center;justify-content:center;background:#1e293b;color:#e2e8f0;font-weight:900;font-size:${Math.round(s * .45)}px">${tvEsc(String(n).charAt(0).toUpperCase())}</span>`;
+}
+// nom, icône et description d'un mode, lus sur son bouton dans la bibliothèque des protocoles
+function tvInfoMode(cle) {
+    const b = document.getElementById('protocol-btn-' + cle), o = b && b.getAttribute('onclick') || '';
+    const m = o.match(/selectProtocol\('((?:[^'\\]|\\.)*)',\s*'((?:[^'\\]|\\.)*)',\s*'((?:[^'\\]|\\.)*)'/);
+    return m ? { n: m[1], i: m[2], d: m[3] } : { n: cle || 'Jeu', i: '🎮', d: '' };
+}
+function tvUrlRejoindre(code) { return location.origin + location.pathname + '?salon=' + encodeURIComponent(code); }
+
+// ------------------------------- Connexion de la télé -------------------------------
+window.devenirEcranTele = function () {
+    const champ = document.getElementById('input-room');
+    const code = (champ && champ.value || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (!code) { alert('Entrez d’abord le code du salon à afficher sur la télé.'); if (champ) champ.focus(); return; }
+    if (!window.get || !window.db) return;
+    window.get(window.ref(window.db, 'salons/' + code)).then(snap => {
+        if (!snap.exists()) { alert('Salon introuvable.'); return; }
+        tvDemarrer(code);
+    }).catch(err => { console.error('Écran télé :', err); alert('Connexion impossible.'); });
+};
+function tvDemarrer(code) {
+    TV.code = code; TV.id = 'tv' + Math.random().toString(36).slice(2, 8);
+    window.estTele = true;
+    try { localStorage.setItem('lmlp-tele', code); } catch (e) {}
+    const presence = window.ref(window.db, 'salons/' + code + '/teles/' + TV.id);
+    window.set(presence, { t: Date.now() }).catch(() => {});
+    try { window.onDisconnect(presence).remove(); } catch (e) {}
+    tvStyle(); tvCadre();
+    TV.arret = window.onValue(window.ref(window.db, 'salons/' + code), snap => { TV.data = snap.val(); tvRendu(); });
+    TV.ticker = setInterval(tvTic, 250);
+    // garder l'écran allumé
+    try { if (navigator.wakeLock) navigator.wakeLock.request('screen').then(l => TV.reveilEcran = l).catch(() => {}); } catch (e) {}
+    tvChargerQR();
+}
+window.quitterEcranTele = function () {
+    try { if (TV.arret) TV.arret(); } catch (e) {}
+    clearInterval(TV.ticker); TV.ticker = null;
+    tvNettoyer();
+    if (TV.code && TV.id) window.update(window.ref(window.db, 'salons/' + TV.code + '/teles'), { [TV.id]: null }).catch(() => {});
+    try { localStorage.removeItem('lmlp-tele'); } catch (e) {}
+    try { if (TV.reveilEcran) TV.reveilEcran.release(); } catch (e) {}
+    window.estTele = false; TV.code = ''; TV.data = null; TV.cle = '';
+    const r = document.getElementById('tele-root'); if (r) r.remove();
+};
+window.tvPleinEcran = function () { const el = document.documentElement; if (!document.fullscreenElement) { if (el.requestFullscreen) el.requestFullscreen().catch(() => {}); } else if (document.exitFullscreen) document.exitFullscreen(); };
+function tvChargerQR() {
+    if (window.qrcode) return Promise.resolve(true);
+    const charger = typeof sysChargerScript === 'function' ? sysChargerScript(TV_QR_LIB)
+        : new Promise((ok, ko) => { const s = document.createElement('script'); s.src = TV_QR_LIB; s.onload = ok; s.onerror = ko; document.head.appendChild(s); });
+    return charger.then(() => { TV.qrUrl = ''; tvRendu(); return true; }).catch(() => false);
+}
+function tvQR(url) {
+    if (!window.qrcode) return `<div class="tv-qr-txt">${tvEsc(url)}</div>`;
+    try { const q = window.qrcode(0, 'M'); q.addData(url); q.make(); return q.createSvgTag(8, 2); }
+    catch (e) { return `<div class="tv-qr-txt">${tvEsc(url)}</div>`; }
+}
+
+// ------------------------------- Cadre et rendu -------------------------------
+function tvCadre() {
+    let r = document.getElementById('tele-root');
+    if (!r) { r = document.createElement('div'); r.id = 'tele-root'; document.body.appendChild(r); }
+    r.innerHTML = `<div class="tv-etoiles"></div>
+        <div class="tv-barre"><div class="tv-logo">📺 <b>ÉCRAN TÉLÉ</b> · POSTE DE COMMANDEMENT</div>
+            <div class="tv-barre-d"><span class="tv-code-mini">Code du salon : <b id="tv-code-mini"></b></span>
+            <button onclick="tvPleinEcran()" title="Plein écran">⛶</button><button onclick="quitterEcranTele()" title="Quitter l’écran télé">✕</button></div></div>
+        <div id="tv-scene"></div>`;
+}
+function tvNettoyer() { const f = TV.cleanups; TV.cleanups = []; f.forEach(fn => { try { fn(); } catch (e) {} }); }
+function tvRendu() {
+    const r = document.getElementById('tele-root'); if (!r) return;
+    const d = TV.data, scene = document.getElementById('tv-scene');
+    const cm = document.getElementById('tv-code-mini'); if (cm) cm.textContent = TV.code;
+    if (!d) { tvScene('ferme', () => `<div class="tv-centre"><div class="tv-gros">🛰️</div><h1>Salon fermé</h1><p>Le salon ${tvEsc(TV.code)} n’existe plus.</p><button class="tv-btn" onclick="quitterEcranTele()">Retour à l’accueil</button></div>`); return; }
+    window.mchData = d;      // avatars utilisés par les révélations du moteur « manches »
+    if (d.status !== 'IN_GAME') { tvQuitterDirect(); tvSalon(d); return; }
+    const mode = d.selectedMode;
+    if (TV_DIRECT[mode]) { tvDirect(d, mode); return; }
+    tvQuitterDirect();
+    try {
+        if (mode === 'quiz') tvQuiz(d);
+        else if (d.mancheGame && d.mancheGame.mode === mode && window.MANCHES_MODES && window.MANCHES_MODES[mode]) tvManches(d);
+        else if (TV_VUES[mode]) TV_VUES[mode](d);
+        else tvGeneral(d);
+    } catch (e) { console.error('Écran télé :', e); tvGeneral(d); }
+}
+// change de scène seulement si la clé change (sinon mise à jour fine par chaque vue)
+function tvScene(cle, construire) {
+    const scene = document.getElementById('tv-scene'); if (!scene) return null;
+    if (TV.cle !== cle) { tvNettoyer(); TV.cle = cle; scene.innerHTML = construire(); scene.className = 'tv-anim'; void scene.offsetWidth; scene.className = ''; }
+    return scene;
+}
+function tvTic() {
+    const d = TV.data; if (!d) return;
+    document.querySelectorAll('[data-tv-fin]').forEach(el => {
+        const fin = +el.getAttribute('data-tv-fin'), s = Math.max(0, Math.ceil((fin - Date.now()) / 1000));
+        const t = '⏱ ' + s + ' s'; if (el.textContent !== t) el.textContent = t;
+        el.classList.toggle('tv-urgent', s <= 5);
+    });
+}
+
+// ---------- Salon : QR code, code, joueurs et jeu choisi ----------
+function tvSalon(d) {
+    const url = tvUrlRejoindre(TV.code);
+    tvScene('salon', () => `<div class="tv-salon">
+        <div class="tv-rejoindre"><div class="tv-sur">REJOIGNEZ L’ÉQUIPAGE</div>
+            <div class="tv-qr" id="tv-qr"></div>
+            <div class="tv-etape">📱 Scannez avec votre téléphone<br>ou allez sur <b>${tvEsc(location.host + location.pathname)}</b></div>
+            <div class="tv-sur" style="margin-top:14px">CODE DU SALON</div><div class="tv-code">${tvEsc(TV.code)}</div></div>
+        <div class="tv-droite"><div id="tv-mode"></div><div class="tv-sur">ÉQUIPAGE À BORD</div><div class="tv-equipage" id="tv-equipage"></div></div></div>`);
+    const qr = document.getElementById('tv-qr');
+    if (qr && TV.qrUrl !== url + (window.qrcode ? '1' : '0')) { TV.qrUrl = url + (window.qrcode ? '1' : '0'); qr.innerHTML = tvQR(url); }
+    const J = tvJoueurs(d);
+    tvHTML(document.getElementById('tv-equipage'), J.length ? J.map(p => `<div class="tv-membre${p.isReady ? ' pret' : ''}">${tvAvatar(d, p.name, 64)}<b>${tvEsc(p.name)}</b><span>${p.isHost ? '👑 Hôte' : p.isReady ? '✅ Prêt' : '⏳'}</span></div>`).join('')
+        : '<div class="tv-vide">En attente des premiers joueurs…</div>');
+    const m = d.selectedMode, info = tvInfoMode(m), P = (typeof protocolData !== 'undefined' && protocolData[m]) || {};
+    tvHTML(document.getElementById('tv-mode'), m ? `<div class="tv-carte-mode"><div class="tv-mode-i">${info.i}</div><div><div class="tv-sur">PROTOCOLE SÉLECTIONNÉ</div><h2>${tvEsc(info.n)}</h2><p>${tvEsc(info.d)}</p>
+        ${P.rules ? `<ul>${tvArr(P.rules).slice(0, 4).map(r => `<li>${tvEsc(r)}</li>`).join('')}</ul>` : ''}
+        <div class="tv-tags">${P.players ? `<span>👥 ${tvEsc(P.players)}</span>` : ''}${P.duration ? `<span>⏱ ${tvEsc(P.duration)}</span>` : ''}</div></div></div>`
+        : `<div class="tv-carte-mode"><div class="tv-mode-i">🛰️</div><div><h2>En attente d’un protocole</h2><p>L’hôte choisit le jeu sur son appareil.</p></div></div>`);
+}
+
+// ---------- Vue générale (modes sans vue télé détaillée) ----------
+function tvGeneral(d) {
+    const info = tvInfoMode(d.selectedMode);
+    tvScene('gen:' + d.selectedMode, () => `<div class="tv-centre"><div class="tv-gros">${info.i}</div><div class="tv-sur">PARTIE EN COURS</div><h1>${tvEsc(info.n)}</h1>
+        <p>La partie se joue sur vos téléphones.</p><div class="tv-scores" id="tv-scores"></div></div>`);
+    tvHTML(document.getElementById('tv-scores'), tvTableau(d));
+}
+function tvTableau(d, gains) {
+    return tvJoueurs(d).sort((a, b) => (b.score || 0) - (a.score || 0)).map((p, i) => `<div class="tv-ligne">
+        <span class="tv-rang">${i + 1}</span>${tvAvatar(d, p.name, 40)}<b>${tvEsc(p.name)}</b>
+        ${gains && gains[p.name] != null ? `<span class="tv-gain">+${gains[p.name]}</span>` : ''}<span class="tv-pts">${p.score || 0}</span></div>`).join('');
+}
+function tvPodium(d, titre) {
+    const L = tvJoueurs(d).sort((a, b) => (b.score || 0) - (a.score || 0));
+    const col = (p, k) => !p ? '<div></div>' : `<div class="tv-pod" style="animation-delay:${[.6, 1.1, .2][k]}s">${['🥈', '🥇', '🥉'][k]}${tvAvatar(d, p.name, [80, 104, 70][k])}<b>${tvEsc(p.name)}</b>
+        <div class="tv-pod-b" style="height:${[120, 170, 90][k]}px;background:linear-gradient(180deg,${['#94a3b8', '#22d3ee', '#b45309'][k]},rgba(15,23,42,.6))">${p.score || 0}</div></div>`;
+    return `<div class="tv-centre"><div class="tv-sur">${tvEsc(titre || 'FIN DE LA PARTIE')}</div><h1>🏆 Classement final</h1>
+        <div class="tv-podium">${[L[1], L[0], L[2]].map(col).join('')}</div>
+        <div class="tv-scores">${L.slice(3).map((p, i) => `<div class="tv-ligne"><span class="tv-rang">${i + 4}</span>${tvAvatar(d, p.name, 36)}<b>${tvEsc(p.name)}</b><span class="tv-pts">${p.score || 0}</span></div>`).join('')}</div></div>`;
+}
+
+// ---------- Moteur « manches » ----------
+function tvManches(d) {
+    const g = d.mancheGame, def = window.MANCHES_MODES[g.mode], info = tvInfoMode(g.mode);
+    const rd = tvArr(g.rounds)[g.round - 1] || {}, sess = g.mode + ':' + g.startedAt;
+    if (g.status === 'FINISHED') { tvScene('fin:' + sess, () => tvPodium(d, info.n.toUpperCase())); return; }
+    const J = tvJoueurs(d), noms = J.map(p => p.name), answers = (g.answers && g.answers['r' + g.round]) || {};
+    const entete = `<div class="tv-entete"><div><div class="tv-sur">${info.i} ${tvEsc(info.n.toUpperCase())}</div><h2>Manche ${g.round} / ${g.maxRounds}${g.maxRounds > 1 && g.round >= g.maxRounds ? ' <span class="tv-finale">🔥 FINALE · POINTS DOUBLÉS</span>' : ''}</h2></div>`;
+    if (g.phase === 'REVEAL') {
+        const res = ((g.results && g.results['r' + g.round]) || {}), p = res.p || {};
+        const sc = tvScene('rev:' + sess + ':' + g.round, () => `${entete}<div class="tv-chrono" data-tv-fin="${(g.revealAt || Date.now()) + (def.revealSeconds || 8) * 1000}"></div></div>
+            <div class="tv-deux"><div class="tv-jeu tv-lecture" id="tv-rev"></div><div class="tv-cote"><div class="tv-sur">CLASSEMENT</div><div class="tv-scores" id="tv-scores"></div></div></div>`);
+        const ans = {}; noms.forEach(n => { if (answers[n]) ans[n] = { a: answers[n].a == null ? '' : answers[n].a, tl: Number(answers[n].tl) || 0 }; });
+        const zr = document.getElementById('tv-rev');
+        if (zr && !zr._fait) { zr._fait = 1; try { zr.innerHTML = def.renderReveal({ rd: rd, answers: ans, res: p, info: res.info || {}, me: '', names: noms, g: g }) || ''; } catch (e) { console.error('Télé (révélation) :', e); } if (typeof window.sfx === 'function') window.sfx('carte'); }
+        const gains = {}; Object.keys(p).forEach(n => gains[n] = (p[n] && p[n].pts) || 0);
+        tvHTML(document.getElementById('tv-scores'), tvTableau(d, gains));
+        return;
+    }
+    // manche en cours : la question telle que la voient les joueurs (sans pouvoir répondre) + qui a répondu
+    const timer = Number(rd.t) || Number(g.timer) || 20;
+    tvScene('ans:' + sess + ':' + g.round, () => `${entete}<div class="tv-chrono" data-tv-fin="${(g.roundStartedAt || Date.now()) + timer * 1000}"></div></div>
+        <div class="tv-deux"><div class="tv-jeu tv-lecture" id="tv-jeu"></div><div class="tv-cote"><div class="tv-sur">RÉPONSES REÇUES</div><div class="tv-recus" id="tv-recus"></div></div></div>`);
+    const zj = document.getElementById('tv-jeu');
+    if (zj && !zj._fait) {
+        zj._fait = 1;
+        if (TV_SANS_DIRECT[g.mode]) zj.innerHTML = `<div class="tv-centre" style="padding:40px 0"><div class="tv-gros">${info.i}</div><p style="font-size:26px">${tvEsc(TV_SANS_DIRECT[g.mode])}</p></div>`;
+        else {
+            const ctx = { g: g, data: d, rd: rd, round: g.round, me: '📺', timer: timer, el: zj, names: noms,
+                timeLeft: () => Math.max(0, Math.ceil(((g.roundStartedAt || 0) + timer * 1000 - Date.now()) / 1000)),
+                isOpen: () => false, onCleanup: fn => TV.cleanups.push(fn), submit: () => {} };
+            try { def.renderPlay(ctx); } catch (e) { console.error('Télé (manche) :', e); }
+        }
+        if (g.round > 1 && typeof window.sfx === 'function') window.sfx('tour');
+    }
+    tvHTML(document.getElementById('tv-recus'), J.map(p => `<div class="tv-recu${answers[p.name] ? ' ok' : ''}">${tvAvatar(d, p.name, 40)}<b>${tvEsc(p.name)}</b><span>${answers[p.name] ? '✅' : '…'}</span></div>`).join(''));
+}
+
+// ---------- Quiz (Examen de l'Académie) : chaque joueur a sa propre question ----------
+const TV_GRADES = { easy: ['CADET', '#4ade80'], medium: ['OFFICIER', '#fbbf24'], hard: ['COMMANDANT', '#f87171'] };
+function tvQuiz(d) {
+    const q = d.quizGame || {}, idx = q.currentIndex || 0, total = (d.settings && +d.settings.questionsCount) || 10;
+    const seq = tvArr(d.categoriesSequence || (d.settings && d.settings.categories));
+    const meta = (window.categoriesMeta || []).find(c => c.key === seq[idx % Math.max(1, seq.length)]);
+    const J = tvJoueurs(d);
+    if (idx >= total) { tvScene('quiz-fin:' + total, () => tvPodium(d, 'EXAMEN DE L’ACADÉMIE')); return; }
+    tvScene('quiz:' + idx, () => `<div class="tv-entete"><div><div class="tv-sur">🎓 EXAMEN DE L’ACADÉMIE</div><h2>Question ${idx + 1} / ${total}${meta ? ` · <span style="color:#67e8f9">${tvEsc(meta.name)}</span>` : ''}</h2></div></div>
+        <div class="tv-deux"><div class="tv-jeu" id="tv-quiz"></div><div class="tv-cote"><div class="tv-sur">CLASSEMENT</div><div class="tv-scores" id="tv-scores"></div></div></div>`);
+    const diff = q.difficultiesChosen || {}, rep = q.currentRoundAnswers || {};
+    const tous = J.length && J.every(p => rep[p.name]);
+    tvHTML(document.getElementById('tv-quiz'), tous
+        ? `<div class="tv-sur" style="margin-bottom:10px">CORRECTION</div>` + J.map(p => {
+            const r = rep[p.name], qo = r.questionObj || {}, ok = r.isCorrect, g = TV_GRADES[qo.difficulty] || TV_GRADES.easy;
+            return `<div class="tv-corr ${ok ? 'ok' : 'ko'}">${tvAvatar(d, p.name, 48)}<div><div class="tv-corr-q"><b>${tvEsc(p.name)}</b> <span class="tv-grade" style="color:${g[1]}">${g[0]}</span> · ${tvEsc(qo.q || '')}</div>
+                <div class="tv-corr-r">${ok ? '✅' : '❌'} ${tvEsc((qo.opts || [])[r.choice] || '—')}${!ok && qo.opts ? ` <span>· bonne réponse : <b>${tvEsc(qo.opts[qo.correct])}</b></span>` : ''}</div></div>
+                <div class="tv-gain">${ok ? '+' + (r.pointEarned || 0) : '+0'}</div></div>`; }).join('')
+        : `<div class="tv-sur" style="margin-bottom:10px">LES CADETS PASSENT L’EXAMEN</div><div class="tv-grille">` + J.map(p => {
+            const g = TV_GRADES[diff[p.name]], r = rep[p.name];
+            return `<div class="tv-cadet${r ? ' fini' : ''}">${tvAvatar(d, p.name, 72)}<b>${tvEsc(p.name)}</b>
+                <span class="tv-grade" style="color:${g ? g[1] : '#94a3b8'}">${g ? g[0] : 'choisit son grade…'}</span><span>${r ? '✍️ réponse envoyée' : g ? '🤔 réfléchit…' : ''}</span></div>`; }).join('') + '</div>');
+    tvHTML(document.getElementById('tv-scores'), tvTableau(d));
+}
+
+// =====================================================================
+//  VUES « EN DIRECT » : jeux visuels déjà prévus pour les spectateurs (plateau, épave, cartes, vaisseau…).
+//  La télé affiche le vrai écran du jeu, en spectateur (aucune action possible), avec une barre télé discrète.
+// =====================================================================
+const TV_NOM = '📺 Télé';
+const TV_DIRECT = {
+    magnat: d => { tvEcranJeu('screen-generic-game'); window.renderMagnatScreen(d); },
+    bataille: d => { tvEcranJeu('screen-generic-game'); window.renderBatailleScreen(d); },
+    missive: d => { tvEcranJeu('screen-generic-game'); window.renderMissiveScreen(d); },
+    machines: d => { tvEcranJeu('screen-generic-game'); window.renderMachinesScreen(d); },
+    desamorcage: d => window.renderDesamorcageScreen(d),
+    expedition: d => window.renderExpeditionScreen(d),
+    dictionnaire: d => window.renderDictionnaireScreen(d),
+    dessin: d => window.renderDessinScreen(d),
+    codenames: d => { tvEcranJeu('screen-codenames'); window.renderCodenamesScreen(d); }
+};
+const TV_RES = {};
+function tvEcranJeu(id) { if (TV.ecranDirect !== id && typeof showScreen === 'function') { TV.ecranDirect = id; showScreen(id); } }
+function tvRessources(mode) {
+    const L = (typeof SYS_RESSOURCES !== 'undefined' && SYS_RESSOURCES[mode]) || [];
+    if (!L.length || TV_RES[mode] === 'ok') return true;
+    if (TV_RES[mode] !== 'cours' && typeof sysChargerScript === 'function') {
+        TV_RES[mode] = 'cours';
+        L.reduce((p, src) => p.then(() => sysChargerScript(src)), Promise.resolve())
+            .then(() => { TV_RES[mode] = 'ok'; if (typeof sysRes !== 'undefined') sysRes[mode] = 'ok'; tvRendu(); })
+            .catch(() => { TV_RES[mode] = 'ok'; tvRendu(); });
+    }
+    return false;
+}
+function tvDirect(d, mode) {
+    const r = document.getElementById('tele-root'); if (!r) return;
+    // identité de spectateur : le jeu s'affiche sans permettre d'agir
+    window.estSpectateur = true; window.isHost = false; window.myPlayerKey = TV_NOM;
+    window.currentRoom = d; window.currentCodeSalon = TV.code;
+    if (window.state) { state.username = TV_NOM; state.roomCode = TV.code; state.players = d.players || {}; state.selectedMode = mode; }
+    if (!tvRessources(mode)) {
+        r.classList.remove('tv-direct'); document.body.classList.remove('tv-direct');
+        const info = tvInfoMode(mode);
+        tvScene('charge:' + mode, () => `<div class="tv-centre"><div class="tv-gros">${info.i}</div><h1>${tvEsc(info.n)}</h1><p>Chargement du jeu sur la télé…</p></div>`);
+        return;
+    }
+    if (TV.cle !== 'direct:' + mode) { tvNettoyer(); TV.cle = 'direct:' + mode; TV.ecranDirect = ''; const sc = document.getElementById('tv-scene'); if (sc) sc.innerHTML = ''; }
+    r.classList.add('tv-direct'); document.body.classList.add('tv-direct');
+    try { TV_DIRECT[mode](d); } catch (e) { console.error('Écran télé (' + mode + ') :', e); }
+}
+function tvQuitterDirect() {
+    const r = document.getElementById('tele-root');
+    if (r && r.classList.contains('tv-direct')) { r.classList.remove('tv-direct'); TV.cle = ''; TV.ecranDirect = ''; }
+    document.body.classList.remove('tv-direct');
+}
+
+// =====================================================================
+//  VUES SUR MESURE (jeux où l'écran des joueurs est personnel ou secret)
+// =====================================================================
+const TV_VUES = {};
+function tvEntete(icone, titre, sous, fin) {
+    return `<div class="tv-entete"><div><div class="tv-sur">${icone} ${tvEsc(titre)}</div><h2>${sous}</h2></div>${fin ? `<div class="tv-chrono" data-tv-fin="${fin}"></div>` : ''}</div>`;
+}
+
+// ---------- L'Infiltré : les rôles et les mots restent secrets jusqu'au verdict ----------
+TV_VUES.impostor = function (d) {
+    const g = d.impostorGame; if (!g) { tvGeneral(d); return; }
+    const ordre = tvArr(g.turnOrder), R = g.currentRound || 1, max = g.maxRounds || 1, ecrit = g.writingData || {};
+    const actif = ordre[g.currentTurnIndex || 0];
+    const tableau = () => `<div class="tv-indices"><div class="tv-ind-ligne tv-ind-tete"><span></span>${Array.from({ length: max }, (_, k) => `<span>Tour ${k + 1}</span>`).join('')}</div>
+        ${ordre.map(n => `<div class="tv-ind-ligne${g.status === 'WRITING' && n === actif ? ' actif' : ''}"><span class="tv-ind-nom">${tvAvatar(d, n, 40)}<b>${tvEsc(n)}</b></span>
+        ${Array.from({ length: max }, (_, k) => { const c = (ecrit[k + 1] || {})[n]; return `<span class="tv-ind-mot${c ? '' : ' vide'}">${c ? tvEsc(c) : (g.status === 'WRITING' && k + 1 === R && n === actif ? '✍️…' : '—')}</span>`; }).join('')}</div>`).join('')}</div>`;
+    const prets = (o, txt) => `<div class="tv-prets">${tvJoueurs(d).map(p => `<span class="${(o || {})[p.name] ? 'ok' : ''}">${tvAvatar(d, p.name, 30)} ${tvEsc(p.name)} ${(o || {})[p.name] ? '✅' : txt}</span>`).join('')}</div>`;
+    let corps, sous, fin = 0;
+    if (g.status === 'WORD_REVEAL') { sous = '🤫 Chacun découvre son mot secret'; corps = `<div class="tv-centre"><div class="tv-gros">🤫</div><p>Regardez votre téléphone… sans le montrer à personne !</p>${prets(g.readyToWriting, '⏳')}</div>`; }
+    else if (g.status === 'WRITING') { sous = `Tour d’indices ${R} / ${max}`; fin = (g.turnStart || Date.now()) + (g.roundTimer || 30) * 1000;
+        corps = `<div class="tv-tour">${tvAvatar(d, actif, 90)}<div><div class="tv-sur">À TOI DE JOUER</div><h1>${tvEsc(actif || '')}</h1><p>écrit un indice en un mot…</p></div></div>${tableau()}`; }
+    else if (g.status === 'DISCUSSION') { sous = '🗣️ Débat : qui est l’Infiltré ?'; corps = tableau() + prets(g.readyToVote, '💬'); }
+    else if (g.status === 'VOTE') { sous = '🗳️ Vote pour éjecter un membre d’équipage'; corps = tableau() + prets(g.votes, '🤔'); }
+    else if (g.status === 'GUESS') { const q = g.guess || {}; sous = '🎯 Dernière chance'; fin = (q.at || Date.now()) + 30000;
+        corps = `<div class="tv-tour">${tvAvatar(d, q.name, 90)}<div><div class="tv-sur">DÉMASQUÉ !</div><h1>${tvEsc(q.name || '')}</h1><p>tente de deviner le mot de l’équipage pour se sauver…</p></div></div>${tableau()}`; }
+    else { const roles = g.roles || {}, pair = g.pair || {}, ej = g.ejecte || {}; sous = '📋 Verdict';
+        corps = `<div class="tv-verdict">${tvEsc(g.winnerMessage || '')}</div>
+            <div class="tv-mots"><div><div class="tv-sur">MOT DE L’ÉQUIPAGE</div><b>${tvEsc(pair.citizen || '')}</b></div><div><div class="tv-sur" style="color:#f87171">MOT DE L’INFILTRÉ</div><b style="color:#fca5a5">${tvEsc(pair.impostor || '')}</b></div></div>
+            <div class="tv-roles">${ordre.map(n => { const r = roles[n] || {}; return `<div class="tv-role ${r.role || ''}">${tvAvatar(d, n, 56)}<b>${tvEsc(n)}</b><span>${r.role === 'impostor' ? '🥷 Infiltré' : r.role === 'mrwhite' ? '👻 Mr. White' : '🧑‍🚀 Équipage'}</span>${n === ej.name ? '<em>éjecté</em>' : ''}</div>`; }).join('')}</div>`; }
+    const cle = 'imp:' + g.startedAt + ':' + g.status + ':' + R + ':' + (g.currentTurnIndex || 0);
+    tvScene(cle, () => `${tvEntete('🥷', 'L’INFILTRÉ', sous, fin)}<div id="tv-imp"></div>`);
+    tvHTML(document.getElementById('tv-imp'), corps);
+};
+
+// ---------- Transmission codée (petit bac) ----------
+TV_VUES.petitsbac = function (d) {
+    const g = d.bacGame; if (!g) { tvGeneral(d); return; }
+    if (g.status === 'FINISHED') { tvScene('bac-fin:' + g.startedAt, () => tvPodium(d, 'TRANSMISSION CODÉE')); return; }
+    const R = Number(g.currentRound) || 1, rd = tvArr(g.rounds)[R - 1] || { letter: '?', categories: [] }, cats = tvArr(rd.categories);
+    const J = tvJoueurs(d), rep = (g.answers || {})[R] || {};
+    const sous = `Signal ${R} / ${g.maxRounds || 1}`;
+    if (g.status === 'PLAYING') {
+        tvScene('bac:' + g.startedAt + ':' + R + ':P', () => `${tvEntete('📡', 'TRANSMISSION CODÉE', sous, (g.roundStart || Date.now()) + (Number(g.timer) || 60) * 1000)}
+            <div class="tv-deux"><div class="tv-jeu"><div class="tv-centre"><div class="tv-sur">LETTRE DU SIGNAL</div><div class="tv-lettre">${tvEsc(rd.letter)}</div>
+            <div class="tv-cats">${cats.map(c => `<span>${tvEsc(c)}</span>`).join('')}</div><div id="tv-stop"></div></div></div>
+            <div class="tv-cote"><div class="tv-sur">TRANSMISSIONS REÇUES</div><div class="tv-recus" id="tv-recus"></div></div></div>`);
+        tvHTML(document.getElementById('tv-stop'), g.stopCalled === R ? '<div class="tv-stop">🛑 STOP ! Quelqu’un a tout trouvé : dernières secondes !</div>' : '');
+        tvHTML(document.getElementById('tv-recus'), J.map(p => `<div class="tv-recu${rep[p.name] ? ' ok' : ''}">${tvAvatar(d, p.name, 40)}<b>${tvEsc(p.name)}</b><span>${rep[p.name] ? '✅' : '✍️'}</span></div>`).join(''));
+        return;
+    }
+    const sc = (g.roundScores || {})[R] || {}, votes = ((g.votesDone || {})[R]) || {};
+    const grille = J.map(p => `<th>${tvAvatar(d, p.name, 34)}<br>${tvEsc(p.name)}</th>`).join('');
+    const lignes = cats.map((c, ci) => `<tr><td class="tv-cat">${tvEsc(c)}</td>${J.map(p => {
+        if (g.status === 'ROUND_SCORES') { const x = ((sc[p.name] || {}).cells || {})[ci] || {}; return !x.word ? '<td class="vide">—</td>' : x.valid ? `<td class="ok">${tvEsc(x.word)} <i>+${x.pts}</i></td>` : `<td class="ko">${tvEsc(x.word)}</td>`; }
+        const w = (((rep[p.name] || {}).words) || {})[ci]; return w ? `<td>${tvEsc(w)}</td>` : '<td class="vide">—</td>'; }).join('')}</tr>`).join('');
+    const totaux = g.status === 'ROUND_SCORES' ? `<tr class="tv-tot"><td>Manche</td>${J.map(p => `<td>+${(sc[p.name] || {}).total || 0}</td>`).join('')}</tr><tr class="tv-tot2"><td>Total</td>${J.map(p => `<td>${p.score || 0}</td>`).join('')}</tr>` : '';
+    tvScene('bac:' + g.startedAt + ':' + R + ':' + g.status, () => `${tvEntete('📡', 'TRANSMISSION CODÉE', sous + ' · lettre ' + tvEsc(rd.letter) + (g.status === 'VOTING' ? ' · 🗳️ validation des mots' : ' · 📊 résultats'))}
+        <div class="tv-jeu" style="zoom:1"><table class="tv-bac"><thead><tr><th></th>${grille}</tr></thead><tbody id="tv-bac-corps"></tbody></table><div id="tv-bac-votes"></div></div>`);
+    tvHTML(document.getElementById('tv-bac-corps'), lignes + totaux);
+    tvHTML(document.getElementById('tv-bac-votes'), g.status === 'VOTING' ? `<div class="tv-prets">${J.map(p => `<span class="${votes[p.name] ? 'ok' : ''}">${tvAvatar(d, p.name, 30)} ${tvEsc(p.name)} ${votes[p.name] ? '✅ a voté' : '🤔'}</span>`).join('')}</div>` : '');
+};
+
+// ---------- Atterrissage d'urgence (Street View en grand, puis carte des impacts) ----------
+TV_VUES.geoguessr = function (d) {
+    const locs = tvArr(d.activeLocations), r = Number(d.currentRound) || 0, total = Number(d.settings && (d.settings.geoRounds || d.settings.rounds)) || locs.length || 5;
+    if (r >= total) { tvScene('geo-fin', () => tvPodium(d, 'ATTERRISSAGE D’URGENCE')); return; }
+    const loc = locs[r] || {}, J = tvJoueurs(d), gs = (d.geoGame && d.geoGame.guesses) || {};
+    const fait = n => gs[n] && gs[n].submitted && (gs[n].round == null || gs[n].round === r);
+    const tous = J.length && J.every(p => fait(p.name));
+    const cle = 'geo:' + r + ':' + (tous ? 'R' : 'P');
+    const sc = tvScene(cle, () => `${tvEntete('🛰️', 'ATTERRISSAGE D’URGENCE', `Capsule ${r + 1} / ${total}${tous ? ' · 📍 point d’impact' : ' · où sommes-nous ?'}`)}
+        <div class="tv-deux"><div class="tv-geo" id="tv-geo"><div class="tv-centre" style="padding-top:120px"><p>Connexion aux satellites…</p></div></div>
+        <div class="tv-cote"><div class="tv-sur">${tous ? 'DISTANCES' : 'CAPSULES POSÉES'}</div><div class="tv-recus" id="tv-recus"></div></div></div>`);
+    if (tous) {
+        const L = J.map(p => ({ n: p.name, g: gs[p.name] || {} })).sort((a, b) => (a.g.dist == null ? 1e9 : a.g.dist) - (b.g.dist == null ? 1e9 : b.g.dist));
+        tvHTML(document.getElementById('tv-recus'), L.map((x, i) => `<div class="tv-recu ok"><span class="tv-rang">${i + 1}</span>${tvAvatar(d, x.n, 40)}<b>${tvEsc(x.n)}</b><span>${x.g.guess ? Math.round(x.g.dist) + ' km' : '—'}</span><span class="tv-gain">+${x.g.pts || 0}</span></div>`).join(''));
+    } else tvHTML(document.getElementById('tv-recus'), J.map(p => `<div class="tv-recu${fait(p.name) ? ' ok' : ''}">${tvAvatar(d, p.name, 40)}<b>${tvEsc(p.name)}</b><span>${fait(p.name) ? '📍 posé' : '🧭 cherche…'}</span></div>`).join(''));
+    const el = document.getElementById('tv-geo');
+    if (!el || el._fait || !loc.coords) return;
+    if (!(window.google && google.maps)) { if (typeof window.loadGoogleMapsApi === 'function' && !TV.geoCharge) { TV.geoCharge = 1; window.loadGoogleMapsApi(() => { TV.cle = ''; tvRendu(); }); } return; }
+    el._fait = 1;
+    const pos = new google.maps.LatLng(loc.coords[0], loc.coords[1]);
+    if (!tous) {
+        new google.maps.StreetViewService().getPanorama({ location: pos, radius: 2000, source: google.maps.StreetViewSource.OUTDOOR }, (res, st) => {
+            if (!document.body.contains(el)) return;
+            if (st !== google.maps.StreetViewStatus.OK) { el.innerHTML = '<div class="tv-centre" style="padding-top:120px"><p>Images satellites indisponibles pour ce lieu.</p></div>'; return; }
+            const pano = new google.maps.StreetViewPanorama(el, { position: res.location.latLng, pov: { heading: 0, pitch: 0 }, zoom: 0, disableDefaultUI: true, showRoadLabels: false, clickToGo: false });
+            let h = 0; const t = setInterval(() => { h = (h + 0.12) % 360; pano.setPov({ heading: h, pitch: 0 }); }, 40);      // la vue tourne lentement
+            TV.cleanups.push(() => clearInterval(t));
+        });
+    } else {
+        const carte = new google.maps.Map(el, { center: pos, zoom: 3, disableDefaultUI: true, mapTypeId: 'hybrid' });
+        const b = new google.maps.LatLngBounds(); b.extend(pos);
+        new google.maps.Marker({ position: pos, map: carte, label: { text: '🎯', fontSize: '28px' }, title: 'Point d’impact' });
+        J.forEach(p => { const x = gs[p.name] || {}; const gg = x.guess; if (!gg) return;
+            const pp = Array.isArray(gg) ? new google.maps.LatLng(gg[0], gg[1]) : new google.maps.LatLng(gg.lat, gg.lng); b.extend(pp);
+            new google.maps.Marker({ position: pp, map: carte, label: { text: String(p.name).charAt(0).toUpperCase(), color: '#fff', fontWeight: '900' }, title: p.name });
+            new google.maps.Polyline({ path: [pp, pos], map: carte, strokeColor: '#fbbf24', strokeOpacity: .9, strokeWeight: 3, geodesic: true }); });
+        carte.fitBounds(b, 60);
+        if (typeof window.sfx === 'function') window.sfx('carte');
+    }
+};
+
+// ---------- Archives cinématographiques : l'affiche se restaure sur la télé, au rythme du chrono ----------
+TV_VUES.cine = function (d) {
+    const g = d.cineGame; if (!g) { tvGeneral(d); return; }
+    if (g.status === 'FINISHED') { tvScene('cine-fin', () => tvPodium(d, 'ARCHIVES CINÉMA')); return; }
+    const R = Number(g.currentRound) || 0, film = tvArr(g.movies)[R] || {}, J = tvJoueurs(d), st = g.playerStatus || {}, duree = Number(g.timer) || 90;
+    const fini = g.status === 'ROUND_OVER';
+    if (TV.cineR !== R) { TV.cineR = R; TV.cineT0 = Date.now(); }
+    const t0 = TV.cineT0;
+    tvScene('cine:' + R + ':' + (fini ? 'F' : 'P'), () => `${tvEntete('🎬', 'ARCHIVES CINÉMA', `Bobine ${R + 1} / ${g.maxRounds || tvArr(g.movies).length}${fini ? ' · 🎞️ restauration complète' : ' · quel est ce film ?'}`, fini ? 0 : t0 + duree * 1000)}
+        <div class="tv-deux"><div class="tv-jeu" style="zoom:1"><div class="tv-cine"><canvas id="tv-cine-c" width="400" height="600"></canvas>
+        <div class="tv-cine-txt"><div class="tv-sur">SYNOPSIS RÉCUPÉRÉ</div><p id="tv-cine-hist"></p>${fini ? `<div class="tv-cine-titre">${tvEsc(film.title || '')}</div>` : ''}</div></div></div>
+        <div class="tv-cote"><div class="tv-sur">ANALYSTES</div><div class="tv-recus" id="tv-recus"></div></div></div>`);
+    tvHTML(document.getElementById('tv-recus'), J.map(p => { const x = st[p.name] || {};
+        return `<div class="tv-recu${x.solved ? ' ok' : ''}">${tvAvatar(d, p.name, 40)}<b>${tvEsc(p.name)}</b><span>${x.solved ? '✅ trouvé' + (x.timeFound != null ? ' (' + x.timeFound + ' s)' : '') : x.timedOut ? '💀' : '❤️'.repeat(Math.max(0, x.lives == null ? 3 : x.lives))}</span></div>`; }).join(''));
+    const c = document.getElementById('tv-cine-c'); if (!c) return;
+    const hist = String(film.storyText || ''), elH = document.getElementById('tv-cine-hist');
+    if (!c._img && film.poster) { const im = new Image(); im.onload = () => { c._pret = 1; }; im.src = film.poster; c._img = im; }
+    if (c._boucle) return;
+    c._boucle = 1;
+    const ctx = c.getContext('2d');
+    const dessiner = () => {
+        if (!document.body.contains(c)) return;
+        const prog = fini ? 1 : Math.max(0, Math.min(1, (Date.now() - t0) / (duree * 1000)));
+        if (elH) elH.textContent = hist.slice(0, Math.ceil(hist.length * Math.min(1, prog * 1.6 + (fini ? 1 : 0.05))));
+        if (c._pret) {
+            const px = fini ? 1 : Math.max(1, Math.floor(60 * Math.pow(1 - prog, 0.6) + 2 * prog));
+            const w = Math.max(1, Math.floor(c.width / px)), h = Math.max(1, Math.floor(c.height / px));
+            ctx.imageSmoothingEnabled = false; ctx.clearRect(0, 0, c.width, c.height);
+            ctx.drawImage(c._img, 0, 0, w, h); ctx.drawImage(c, 0, 0, w, h, 0, 0, c.width, c.height);
+        }
+        if (!fini) TV.cineRaf = setTimeout(dessiner, 250); else if (!c._pret) setTimeout(dessiner, 300);
+    };
+    dessiner();
+};
+
+// ---------- Anomalies : course dans le couloir, sortie par sortie ----------
+TV_VUES.anomaly = function (d) {
+    const g = d.anomalyGame; if (!g) { tvGeneral(d); return; }
+    if (g.status === 'FINISHED') { tvScene('ano-fin:' + g.startedAt, () => tvPodium(d, 'ANOMALIES')); return; }
+    const T = Number(g.targetStages) || 8, pr = g.progress || {}, J = tvJoueurs(d);
+    const opt = document.querySelector(`#setting-anomaly-theme option[value="${g.theme}"]`), theme = opt ? opt.textContent : (g.theme || '');
+    tvScene('ano:' + g.startedAt, () => `${tvEntete('👁️', 'ANOMALIES', `Rejoignez la sortie ${T} · ${tvEsc(theme)}`, (g.startedAt || Date.now()) + (Number(g.timer) || 300) * 1000)}
+        <div class="tv-jeu" style="zoom:1"><div class="tv-sur" style="margin-bottom:14px">PROGRESSION DES AGENTS (un mauvais choix renvoie au début !)</div><div id="tv-ano"></div></div>`);
+    tvHTML(document.getElementById('tv-ano'), J.sort((a, b) => ((pr[b.name] || {}).stage || 0) - ((pr[a.name] || {}).stage || 0)).map(p => {
+        const x = pr[p.name] || {}, s = Math.min(T, x.stage || 0);
+        return `<div class="tv-piste"><span class="tv-piste-nom">${tvEsc(p.name)}</span><div class="tv-piste-rail">
+            ${Array.from({ length: T + 1 }, (_, k) => `<i class="${k < s ? 'passe' : ''}${k === T ? ' sortie' : ''}">${k === T ? '🚪' : k}</i>`).join('')}
+            <span class="tv-piste-av" style="left:calc(${s / T * 100}% - ${Math.round(s / T * 52)}px)">${tvAvatar(d, p.name, 52)}</span></div>
+            <span class="tv-piste-info">${x.done ? '✅ sorti' : `record ${x.max || 0}`}</span></div>`; }).join(''));
+};
+
+// ---------- Reliques terrestres : l'image, les trouvailles de chacun en direct ----------
+TV_VUES.references = function (d) {
+    const g = d.referencesGame; if (!g) { tvGeneral(d); return; }
+    if (g.status === 'FINISHED') { tvScene('ref-fin:' + g.startedAt, () => tvPodium(d, 'RELIQUES TERRESTRES')); return; }
+    const set = typeof refGetSet === 'function' ? refGetSet(g.setId) : null; if (!set) { tvGeneral(d); return; }
+    const pr = g.progress || {}, J = tvJoueurs(d), trouve = {};
+    J.forEach(p => tvArr((pr[p.name] || {}).ids).forEach(id => { (trouve[id] = trouve[id] || []).push(p.name); }));
+    tvScene('ref:' + g.startedAt, () => `${tvEntete('🏺', 'RELIQUES TERRESTRES', `${tvEsc(set.title)} · ${set.refs.length} références cachées`, (g.startedAt || Date.now()) + (Number(g.timer) || 240) * 1000)}
+        <div class="tv-deux"><div class="tv-jeu" style="zoom:1;padding:10px"><div class="tv-ref"><img src="${tvEsc(set.src)}" alt=""><div id="tv-ref-zones"></div></div></div>
+        <div class="tv-cote"><div class="tv-sur">FOUILLE EN COURS</div><div class="tv-recus" id="tv-recus"></div></div></div>`);
+    tvHTML(document.getElementById('tv-ref-zones'), Object.keys(trouve).map(id => { const r = set.refs.find(x => String(x.id) === String(id)); if (!r) return '';
+        const [x0, y0, x1, y1] = r.rect; return `<div class="tv-ref-z" style="left:${x0 / set.w * 100}%;top:${y0 / set.h * 100}%;width:${(x1 - x0) / set.w * 100}%;height:${(y1 - y0) / set.h * 100}%"><span>${tvEsc(r.name)} · ${trouve[id].length}</span></div>`; }).join(''));
+    tvHTML(document.getElementById('tv-recus'), J.map(p => ({ p: p, x: pr[p.name] || {} })).sort((a, b) => (b.x.found || 0) - (a.x.found || 0)).map(({ p, x }) =>
+        `<div class="tv-recu${x.done ? ' ok' : ''}">${tvAvatar(d, p.name, 40)}<b>${tvEsc(p.name)}</b><span>🔎 ${x.found || 0}/${set.refs.length}</span><span>${'❤️'.repeat(Math.max(0, x.lives == null ? 3 : x.lives))}</span></div>`).join(''));
+};
+
+// ------------------------------- Lien d'invitation : ?salon=CODE -------------------------------
+(function () {
+    try {
+        const code = new URLSearchParams(location.search).get('salon');
+        if (!code) return;
+        const go = () => { const c = document.getElementById('input-room'); if (c && !c.value) c.value = code.toUpperCase(); const u = document.getElementById('input-username'); if (u && !u.value) u.focus(); };
+        if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', go); else go();
+    } catch (e) {}
+})();
+
+// ------------------------------- Style -------------------------------
+function tvStyle() {
+    if (document.getElementById('tv-style')) return;
+    const st = document.createElement('style'); st.id = 'tv-style';
+    st.textContent = `
+    #tele-root{position:fixed;inset:0;z-index:10050;overflow:auto;color:#e2e8f0;font-family:system-ui,sans-serif;background:radial-gradient(ellipse at 50% 0%,#0c2340 0%,#050a16 60%,#02040a 100%)}
+    #tele-root .tv-etoiles{position:fixed;inset:0;pointer-events:none;opacity:.5;background-image:radial-gradient(1px 1px at 20% 30%,#fff,transparent),radial-gradient(1px 1px at 70% 60%,#cbd5e1,transparent),radial-gradient(1.5px 1.5px at 40% 80%,#a5f3fc,transparent),radial-gradient(1px 1px at 85% 20%,#fff,transparent),radial-gradient(1px 1px at 10% 70%,#e0f2fe,transparent);background-size:420px 420px}
+    #tele-root .tv-barre{position:sticky;top:0;z-index:2;display:flex;justify-content:space-between;align-items:center;padding:12px 28px;background:rgba(2,6,23,.75);border-bottom:1px solid rgba(34,211,238,.3);backdrop-filter:blur(6px)}
+    #tele-root .tv-logo{font:700 14px ui-monospace,monospace;letter-spacing:.2em;color:#67e8f9}
+    #tele-root .tv-barre-d{display:flex;align-items:center;gap:10px}
+    #tele-root .tv-code-mini{font:700 16px ui-monospace,monospace;color:#cbd5e1;margin-right:8px}
+    #tele-root .tv-code-mini b{color:#fde68a;letter-spacing:.15em}
+    #tele-root .tv-barre button{width:38px;height:38px;border-radius:10px;border:1px solid #334155;background:rgba(15,23,42,.8);color:#cbd5e1;font-size:16px;cursor:pointer}
+    #tele-root #tv-scene{position:relative;padding:26px 40px 40px;max-width:1700px;margin:0 auto}
+    #tele-root .tv-anim{opacity:0}
+    #tele-root #tv-scene>*{animation:tvEntre .5s ease both}
+    #tele-root .tv-sur{font:800 14px ui-monospace,monospace;letter-spacing:.26em;color:#67e8f9}
+    #tele-root h1{font:900 56px/1.1 system-ui,sans-serif;margin:8px 0;color:#f8fafc}
+    #tele-root h2{font:900 34px/1.15 system-ui,sans-serif;margin:4px 0;color:#f8fafc}
+    #tele-root p{font-size:22px;color:#cbd5e1}
+    #tele-root .tv-centre{text-align:center;display:flex;flex-direction:column;align-items:center;gap:8px;padding-top:20px}
+    #tele-root .tv-gros{font-size:96px;line-height:1}
+    #tele-root .tv-btn{margin-top:16px;padding:14px 26px;border-radius:14px;border:none;background:linear-gradient(135deg,#06b6d4,#6366f1);color:#fff;font-weight:900;font-size:18px;cursor:pointer}
+    #tele-root .tv-salon{display:grid;grid-template-columns:minmax(320px,440px) 1fr;gap:40px;align-items:start}
+    #tele-root .tv-rejoindre{text-align:center;padding:26px;border-radius:24px;background:rgba(2,6,23,.7);border:1px solid rgba(103,232,249,.45);box-shadow:0 0 40px rgba(34,211,238,.15)}
+    #tele-root .tv-qr{margin:16px auto;width:min(340px,100%);aspect-ratio:1;background:#fff;border-radius:18px;padding:14px;display:flex;align-items:center;justify-content:center}
+    #tele-root .tv-qr svg{width:100%;height:100%}
+    #tele-root .tv-qr-txt{color:#0f172a;font:700 15px ui-monospace,monospace;word-break:break-all}
+    #tele-root .tv-etape{font-size:17px;color:#cbd5e1;line-height:1.5}
+    #tele-root .tv-code{font:900 72px ui-monospace,monospace;letter-spacing:.22em;color:#fde68a;text-shadow:0 0 24px rgba(253,230,138,.4)}
+    #tele-root .tv-carte-mode{display:flex;gap:22px;align-items:flex-start;padding:24px 28px;border-radius:24px;background:rgba(15,23,42,.75);border:1px solid #1e3a5f;margin-bottom:24px}
+    #tele-root .tv-mode-i{font-size:80px;line-height:1}
+    #tele-root .tv-carte-mode ul{margin:10px 0 0;padding-left:22px;font-size:18px;color:#e2e8f0;line-height:1.45}
+    #tele-root .tv-tags{display:flex;gap:10px;margin-top:12px}
+    #tele-root .tv-tags span{padding:6px 12px;border-radius:99px;background:#0b1222;border:1px solid #334155;font:700 14px ui-monospace,monospace}
+    #tele-root .tv-equipage{display:flex;flex-wrap:wrap;gap:14px;margin-top:12px}
+    #tele-root .tv-membre{width:150px;display:flex;flex-direction:column;align-items:center;gap:6px;padding:16px 10px;border-radius:18px;background:rgba(15,23,42,.8);border:1px solid #1e293b;animation:tvEntre .5s ease both}
+    #tele-root .tv-membre.pret{border-color:rgba(52,211,153,.6);box-shadow:0 0 18px rgba(52,211,153,.2)}
+    #tele-root .tv-membre b{font-size:18px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    #tele-root .tv-membre span{font-size:14px;color:#94a3b8}
+    #tele-root .tv-vide{font-size:20px;color:#64748b;padding:20px 0}
+    #tele-root .tv-entete{display:flex;justify-content:space-between;align-items:center;gap:20px;padding:16px 24px;border-radius:20px;background:rgba(2,6,23,.75);border:1px solid rgba(34,211,238,.35);margin-bottom:22px}
+    #tele-root .tv-finale{font-size:18px;color:#fde68a;margin-left:12px;vertical-align:middle}
+    #tele-root .tv-chrono{font:900 46px ui-monospace,monospace;color:#fbbf24}
+    #tele-root .tv-chrono.tv-urgent{color:#f87171;animation:tvPulse .7s infinite}
+    #tele-root .tv-deux{display:grid;grid-template-columns:1fr minmax(300px,400px);gap:28px;align-items:start}
+    #tele-root .tv-jeu{padding:22px;border-radius:22px;background:rgba(2,6,23,.6);border:1px solid #1e3a5f;font-size:120%;zoom:1.3}
+    @media (min-width:1600px){#tele-root .tv-jeu{zoom:1.5}#tele-root .tv-cote{zoom:1.15}}
+    #tele-root .tv-lecture{pointer-events:none}
+    #tele-root .tv-lecture input,#tele-root .tv-lecture textarea,#tele-root .tv-lecture [id$="-submit"],#tele-root .tv-lecture [id$="-error"],#tele-root .tv-lecture .ench-step,#tele-root .tv-lecture #cdb-go,#tele-root .tv-lecture .cdb-nb{display:none!important}
+    #tele-root .tv-cote{padding:20px;border-radius:22px;background:rgba(2,6,23,.6);border:1px solid #1e3a5f}
+    #tele-root .tv-scores,#tele-root .tv-recus{display:flex;flex-direction:column;gap:8px;margin-top:12px;width:100%;max-width:640px}
+    #tele-root .tv-ligne,#tele-root .tv-recu{display:flex;align-items:center;gap:12px;padding:10px 14px;border-radius:14px;background:#0b1222;border:1px solid #1e293b;font-size:20px}
+    #tele-root .tv-ligne b,#tele-root .tv-recu b{flex:1;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    #tele-root .tv-recu.ok{border-color:rgba(52,211,153,.55)}
+    #tele-root .tv-rang{font:900 18px ui-monospace,monospace;color:#64748b;width:26px}
+    #tele-root .tv-pts{font:900 22px ui-monospace,monospace;color:#67e8f9}
+    #tele-root .tv-gain{font:900 20px ui-monospace,monospace;color:#6ee7b7}
+    #tele-root .tv-podium{display:grid;grid-template-columns:1fr 1.2fr 1fr;gap:20px;align-items:end;width:min(760px,100%);margin:26px 0}
+    #tele-root .tv-pod{display:flex;flex-direction:column;align-items:center;gap:8px;font-size:40px;animation:tvEntre .8s ease both}
+    #tele-root .tv-pod b{font-size:22px}
+    #tele-root .tv-pod-b{width:100%;border-radius:14px 14px 0 0;display:flex;justify-content:center;padding-top:10px;font:900 26px ui-monospace,monospace;color:#0b0b14}
+    #tele-root .tv-grille{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:14px}
+    #tele-root .tv-cadet{display:flex;flex-direction:column;align-items:center;gap:6px;padding:18px 10px;border-radius:18px;background:#0b1222;border:1px solid #1e293b;font-size:15px;color:#94a3b8}
+    #tele-root .tv-cadet b{font-size:19px;color:#f1f5f9}
+    #tele-root .tv-cadet.fini{border-color:rgba(52,211,153,.55)}
+    #tele-root .tv-grade{font:900 14px ui-monospace,monospace;letter-spacing:.14em}
+    #tele-root .tv-corr{display:flex;align-items:center;gap:14px;padding:12px 16px;border-radius:16px;background:#0b1222;border:1px solid #1e293b;margin-bottom:10px;animation:tvEntre .5s ease both}
+    #tele-root .tv-corr.ok{border-color:rgba(52,211,153,.55)}
+    #tele-root .tv-corr.ko{border-color:rgba(248,113,113,.45)}
+    #tele-root .tv-corr>div:nth-child(2){flex:1}
+    #tele-root .tv-corr-q{font-size:18px;color:#e2e8f0}
+    #tele-root .tv-corr-r{font-size:20px;font-weight:800;margin-top:4px}
+    #tele-root .tv-corr-r span{font-weight:500;color:#94a3b8;font-size:17px}
+    #tele-root.tv-direct{inset:auto 0 0 0;height:auto;background:transparent;pointer-events:none;overflow:visible}
+    #tele-root.tv-direct .tv-etoiles,#tele-root.tv-direct #tv-scene{display:none}
+    #tele-root.tv-direct .tv-barre{pointer-events:auto;position:static;padding:5px 16px;background:rgba(2,6,23,.55);border-top:1px solid rgba(34,211,238,.25);border-bottom:none}
+    body.tv-direct main,body.tv-direct [id^="screen-"]{pointer-events:none}
+    body.tv-direct input:not([type]),body.tv-direct input[type="text"],body.tv-direct input[type="number"],body.tv-direct textarea{display:none!important}
+    #tele-root .tv-tour{display:flex;align-items:center;gap:24px;margin-bottom:20px;padding:18px 24px;border-radius:22px;background:rgba(8,47,73,.45);border:1px solid rgba(103,232,249,.4)}
+    #tele-root .tv-indices{display:flex;flex-direction:column;gap:8px}
+    #tele-root .tv-ind-ligne{display:grid;grid-template-columns:260px repeat(auto-fit,minmax(120px,1fr));gap:10px;align-items:center;padding:10px 14px;border-radius:14px;background:#0b1222;border:1px solid #1e293b}
+    #tele-root .tv-ind-tete{background:none;border:none;font:800 13px ui-monospace,monospace;letter-spacing:.2em;color:#67e8f9;padding:0 14px}
+    #tele-root .tv-ind-ligne.actif{border-color:#fbbf24;box-shadow:0 0 18px rgba(251,191,36,.25)}
+    #tele-root .tv-ind-nom{display:flex;align-items:center;gap:10px;font-size:20px}
+    #tele-root .tv-ind-mot{font:800 24px system-ui,sans-serif;color:#f8fafc}
+    #tele-root .tv-ind-mot.vide{color:#475569}
+    #tele-root .tv-prets{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;margin-top:18px}
+    #tele-root .tv-prets span{display:inline-flex;align-items:center;gap:8px;padding:6px 14px 6px 6px;border-radius:99px;background:#0b1222;border:1px solid #1e293b;font-size:17px}
+    #tele-root .tv-prets span.ok{border-color:rgba(52,211,153,.55)}
+    #tele-root .tv-verdict{text-align:center;font:900 34px system-ui,sans-serif;color:#fde68a;margin:10px 0 22px}
+    #tele-root .tv-mots{display:flex;justify-content:center;gap:60px;margin-bottom:24px;text-align:center}
+    #tele-root .tv-mots b{font:900 48px system-ui,sans-serif;color:#a5f3fc}
+    #tele-root .tv-roles{display:flex;flex-wrap:wrap;justify-content:center;gap:14px}
+    #tele-root .tv-role{width:170px;display:flex;flex-direction:column;align-items:center;gap:6px;padding:16px;border-radius:18px;background:#0b1222;border:1px solid #1e293b;font-size:16px}
+    #tele-root .tv-role.impostor{border-color:#f87171;box-shadow:0 0 22px rgba(248,113,113,.3)}
+    #tele-root .tv-role.mrwhite{border-color:#e2e8f0}
+    #tele-root .tv-role em{color:#fbbf24;font-style:normal;font-weight:900}
+    #tele-root .tv-lettre{font:900 220px/1 ui-monospace,monospace;color:#fde68a;text-shadow:0 0 50px rgba(253,230,138,.5);margin:10px 0}
+    #tele-root .tv-cats{display:flex;flex-wrap:wrap;justify-content:center;gap:10px}
+    #tele-root .tv-cats span{padding:10px 18px;border-radius:14px;background:#0b1222;border:1px solid #334155;font-size:22px;font-weight:700}
+    #tele-root .tv-stop{margin-top:20px;padding:12px 24px;border-radius:14px;background:rgba(220,38,38,.2);border:2px solid #f87171;color:#fecaca;font-size:24px;font-weight:900;animation:tvPulse 1s infinite}
+    #tele-root table.tv-bac{width:100%;border-collapse:collapse;font-size:20px}
+    #tele-root table.tv-bac th{padding:10px;font-size:16px;color:#cbd5e1;text-align:center}
+    #tele-root table.tv-bac td{padding:10px;border-top:1px solid #1e293b;text-align:center;font-weight:700}
+    #tele-root table.tv-bac td.tv-cat{text-align:left;color:#a5b4fc;font-size:17px}
+    #tele-root table.tv-bac td.vide{color:#475569}
+    #tele-root table.tv-bac td.ok{color:#6ee7b7}
+    #tele-root table.tv-bac td.ok i{font-style:normal;font-size:14px;color:#34d399}
+    #tele-root table.tv-bac td.ko{color:#f87171;text-decoration:line-through}
+    #tele-root table.tv-bac tr.tv-tot td{color:#fbbf24;font-weight:900;border-top:2px solid #334155}
+    #tele-root table.tv-bac tr.tv-tot2 td{color:#67e8f9}
+    #tele-root .tv-geo{height:min(68vh,760px);border-radius:22px;overflow:hidden;border:1px solid #1e3a5f;background:#020617}
+    #tele-root .tv-piste{display:grid;grid-template-columns:180px 1fr 140px;align-items:center;gap:16px;margin-bottom:18px}
+    #tele-root .tv-piste-nom{font-size:22px;font-weight:800;text-align:right}
+    #tele-root .tv-piste-rail{position:relative;display:flex;justify-content:space-between;align-items:center;height:60px;padding:0 6px;border-radius:99px;background:#0b1222;border:1px solid #1e293b}
+    #tele-root .tv-piste-rail i{font-style:normal;width:30px;height:30px;border-radius:50%;display:flex;align-items:center;justify-content:center;font:800 13px ui-monospace,monospace;color:#64748b;background:#020617;border:1px solid #334155}
+    #tele-root .tv-piste-rail i.passe{background:#0e7490;color:#e0f2fe;border-color:#22d3ee}
+    #tele-root .tv-piste-rail i.sortie{width:40px;height:40px;font-size:20px;border-color:#34d399}
+    #tele-root .tv-piste-av{position:absolute;top:4px;transition:left .6s cubic-bezier(.3,1.4,.6,1)}
+    #tele-root .tv-piste-info{font:800 16px ui-monospace,monospace;color:#94a3b8}
+    #tele-root .tv-ref{position:relative}
+    #tele-root .tv-ref img{width:100%;display:block;border-radius:14px}
+    #tele-root .tv-ref-z{position:absolute;border:3px solid #34d399;border-radius:8px;box-shadow:0 0 18px rgba(52,211,153,.6);animation:tvEntre .5s ease both}
+    #tele-root .tv-ref-z span{position:absolute;left:0;top:-30px;white-space:nowrap;padding:3px 10px;border-radius:8px;background:#064e3b;color:#d1fae5;font-size:15px;font-weight:800}
+    #tele-root .tv-cine{display:flex;gap:28px;align-items:flex-start}
+    #tele-root .tv-cine canvas{width:min(30vw,400px);aspect-ratio:2/3;border-radius:14px;border:2px solid #334155;background:#000;flex:none}
+    #tele-root .tv-cine-txt p{font-size:24px;line-height:1.5;color:#e2e8f0;min-height:6em}
+    #tele-root .tv-cine-titre{margin-top:20px;font:900 46px system-ui,sans-serif;color:#fde68a;animation:tvEntre .6s ease both}
+    @keyframes tvEntre{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+    @keyframes tvPulse{50%{opacity:.45}}
+    @media (max-width:1000px){#tele-root .tv-salon,#tele-root .tv-deux{grid-template-columns:1fr}#tele-root .tv-jeu{zoom:1}}`;
+    document.head.appendChild(st);
+}
