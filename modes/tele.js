@@ -74,6 +74,7 @@ window.quitterEcranTele = function () {
     try { if (TV.arret) TV.arret(); } catch (e) {}
     try { if (TV.arretCnx) TV.arretCnx(); } catch (e) {}
     clearInterval(TV.ticker); TV.ticker = null; clearTimeout(TV.coupeT); TV.coupe = false;
+    tvTutoFermer();
     ['tv-ambiance', 'tv-pause', 'tv-ecovue', 'tv-bandeau', 'tv-confirme', 'tv-neige', 'tv-equipe'].forEach(id => { const e = document.getElementById(id); if (e) e.remove(); });
     tvNettoyer();
     if (TV.code && TV.id) window.update(window.ref(window.db, 'salons/' + TV.code + '/teles'), { [TV.id]: null }).catch(() => {});
@@ -122,7 +123,8 @@ function tvRendu() {
     if (!d) { tvScene('ferme', () => `<div class="tv-centre"><div class="tv-gros">🛰️</div><h1>Salon fermé</h1><p>Le salon ${tvEsc(TV.code)} n’existe plus.</p><button class="tv-btn" onclick="quitterEcranTele()">Retour à l’accueil</button></div>`); return; }
     window.mchData = d;      // avatars utilisés par les révélations du moteur « manches »
     tvHorloge(d); tvAmbiance(d);
-    if (d.status !== 'IN_GAME') { tvQuitterDirect(); try { tvSons(d); } catch (e) {} tvSalon(d); return; }
+    if (d.status !== 'IN_GAME') { tvQuitterDirect(); try { tvSons(d); } catch (e) {} tvSalon(d); try { tvTutoSalon(d); } catch (e) {} return; }
+    tvTutoJeu(d);
     const mode = d.selectedMode;
     if (TV_DIRECT[mode]) { tvDirect(d, mode); return; }      // ces jeux jouent déjà leurs propres sons
     tvQuitterDirect();
@@ -151,6 +153,7 @@ function tvTic() {
         if (s > 0 && s <= 5 && el.offsetParent) urgence = true;
     });
     const a = document.getElementById('tv-ambiance'); if (a) a.classList.toggle('urgence', urgence && !(d.status === 'IN_GAME' && d.pause));
+    if (d.status !== 'IN_GAME') { try { tvTutoSalon(d); } catch (e) {} }
     // écran de veille : salon sans activité depuis 10 minutes
     if (d.status !== 'IN_GAME' && Date.now() - (TV.activite || Date.now()) > TV_VEILLE) tvVeille(true);
     // Wi-Fi coupé depuis plus de 90 s : on recharge la page (l'app revient toute seule au dernier salon)
@@ -639,12 +642,18 @@ const TV_REV = {
 function tvTeleBranchee(d) { return !window.estTele && !!(d && d.teles && Object.keys(d.teles).length); }
 window.tvTelephone = function (d) {
     window.sonSurTele = tvTeleBranchee(d);
+    try { tvBoutonRejouer(d); } catch (e) {}
     let el = document.getElementById('tv-tel');
     const m = d && d.selectedMode;
     let R = null;
     if (window.sonSurTele && d.status === 'IN_GAME') {
         if (d.mancheGame && d.mancheGame.mode === m && window.MANCHES_MODES && window.MANCHES_MODES[m]) R = TV_REV.manches;
         else if (TV_REV[m] && m !== 'manches') R = TV_REV[m];
+    }
+    if (window.sonSurTele && d.status !== 'IN_GAME' && d.tuto && d.tuto.mode) {
+        const info = tvInfoMode(d.tuto.mode);
+        R = { si: () => true, cle: () => 'tuto:' + d.tuto.mode + ':' + d.tuto.t, titre: '🎬 Tutoriel sur la télé', texte: 'Comment jouer à « ' + info.n + ' » : regardez la vidéo sur la télé.',
+            action: () => window.isHost ? { libelle: 'Passer le tutoriel', fait: false, faire: () => window.tvPasserTuto(d.tuto.mode) } : null };
     }
     let actif = false; try { actif = !!(R && R.si(d)); } catch (e) {}
     const cle = actif ? R.cle(d) : '';
@@ -668,13 +677,91 @@ window.tvTelephone = function (d) {
     const me = window.myPlayerKey;
     let a = null; try { a = R.action && !window.estSpectateur ? R.action(d, me) : null; } catch (e) {}
     TV.telAction = a && a.faire;
-    const html = `<div><div class="tvt-ico">📺</div><h2>Regardez la télé !</h2><p>${tvEsc(R.texte)}</p>
+    const html = `<div><div class="tvt-ico">📺</div><h2>${tvEsc(R.titre || 'Regardez la télé !')}</h2><p>${tvEsc(R.texte)}</p>
         ${a ? (a.fait ? '<div class="tvt-att">⏳ En attente des autres joueurs…</div>' : `<button class="tvt-go" onclick="tvActionTel()">${tvEsc(a.libelle)} ▶</button>`) : ''}
         <button class="tvt-lien" onclick="tvVoirTelephone()">Voir sur mon téléphone</button></div>`;
     if (el._html !== html) { el._html = html; el.innerHTML = html; }
 };
 window.tvActionTel = function () { const f = TV.telAction; if (typeof f === 'function') f(); if (typeof window.sfx === 'function') window.sfx('clic'); };
 window.tvVoirTelephone = function () { const el = document.getElementById('tv-tel'); if (el) { TV.telMasque = el.dataset.cle; el.remove(); } };
+
+// =====================================================================
+//  🎬 TUTORIEL « COMMENT JOUER » : la première fois qu'un jeu est choisi dans la soirée, la télé joue
+//  la vidéo de présentation du mode (version PC) avec ses règles. L'hôte peut la passer de son téléphone,
+//  ou n'importe qui avec Retour / OK sur la télécommande. Déjà vus : salons/<code>/tutos/<mode>.
+// =====================================================================
+function tvTutoVideo(m) { const P = (typeof protocolData !== 'undefined' && protocolData[m]) || null; return (P && P.video) || ''; }
+function tvTutoEcrire(upd) { if (TV.code && window.update) window.update(window.ref(window.db, 'salons/' + TV.code), upd).catch(() => {}); }
+window.tvPasserTuto = function (m) {
+    const code = window.currentCodeSalon || TV.code; if (!code || !window.update) return;
+    window.update(window.ref(window.db, 'salons/' + code), { tuto: null, ['tutos/' + m]: true }).catch(() => {});
+};
+// Téléphone de l'hôte : bouton « 📺 Rejouer sur la télé » posé sur la vidéo du jeu choisi (salon d'attente)
+function tvBoutonRejouer(d) {
+    const box = document.getElementById('active-protocol-video-container');
+    let b = document.getElementById('tv-rejouer');
+    const m = d && d.selectedMode;
+    const ok = box && window.isHost && !window.estTele && d && d.status !== 'IN_GAME' && tvTeleBranchee(d) && tvTutoVideo(m);
+    if (!ok) { if (b) b.style.display = 'none'; return; }
+    if (!b) {
+        b = document.createElement('button'); b.id = 'tv-rejouer'; b.type = 'button';
+        b.style.cssText = 'position:absolute;left:8px;top:8px;z-index:25;padding:6px 12px;border-radius:999px;border:1px solid rgba(34,211,238,.8);background:rgba(8,47,73,.9);color:#a5f3fc;font:800 12px system-ui,sans-serif;letter-spacing:.02em;box-shadow:0 0 14px rgba(34,211,238,.35);cursor:pointer';
+        b.onclick = e => { e.stopPropagation(); window.tvRejouerTuto(); };
+        box.appendChild(b);
+    }
+    const encours = d.tuto && d.tuto.mode === m;
+    b.textContent = encours ? '⏳ Vidéo en cours sur la télé…' : '📺 Rejouer la vidéo sur la télé';
+    b.disabled = !!encours; b.style.opacity = encours ? '.6' : '1';
+    b.style.display = '';
+}
+window.tvRejouerTuto = function () {
+    const room = window.currentRoom, code = window.currentCodeSalon; if (!room || !code || !window.update) return;
+    const m = room.selectedMode; if (!tvTutoVideo(m)) return;
+    window.update(window.ref(window.db, 'salons/' + code), { tuto: { mode: m, t: Date.now() }, ['tutos/' + m]: null }).catch(() => {});
+    if (typeof window.sfx === 'function') window.sfx('clic');
+    if (typeof showToast === 'function') showToast('📺 La vidéo démarre sur la télé.');
+};
+function tvTutoSalon(d) {
+    const m = d.selectedMode, vid = tvTutoVideo(m), vus = d.tutos || {}, el = document.getElementById('tv-tuto');
+    if (d.tuto && d.tuto.mode === m && vid && !vus[m]) { if (!el || el.dataset.mode !== m) tvTutoOuvrir(m, vid); return; }
+    if (el) tvTutoFermer();
+    if (d.tuto && (d.tuto.mode !== m || vus[d.tuto.mode])) { tvTutoEcrire({ tuto: null }); return; }      // l'hôte a changé de jeu
+    if (!m || !vid || vus[m]) { TV.tutoAttente = null; return; }
+    // on attend que l'hôte garde ce jeu 4 secondes (il peut être en train de parcourir la liste)
+    if (!TV.tutoAttente || TV.tutoAttente.m !== m) { TV.tutoAttente = { m: m, t: Date.now() }; return; }
+    if (Date.now() - TV.tutoAttente.t > 4000 && !d.tuto && !TV.tutoEcrit) {
+        TV.tutoEcrit = true; setTimeout(() => { TV.tutoEcrit = false; }, 3000);
+        tvTutoEcrire({ tuto: { mode: m, t: Date.now() } });
+    }
+}
+function tvTutoJeu(d) {      // la partie commence : le tutoriel s'arrête et compte comme vu
+    const el = document.getElementById('tv-tuto');
+    if (el) { const m = el.dataset.mode; tvTutoFermer(); tvTutoEcrire({ tuto: null, ['tutos/' + m]: true }); }
+    else if (d.tuto) tvTutoEcrire({ tuto: null });
+}
+function tvTutoOuvrir(m, vid) {
+    tvTutoFermer();
+    const info = tvInfoMode(m), P = (typeof protocolData !== 'undefined' && protocolData[m]) || {};
+    const el = document.createElement('div'); el.id = 'tv-tuto'; el.dataset.mode = m;
+    el.innerHTML = `<div class="tvu-boite tv-z">
+        <div class="tvu-video"><video id="tv-tuto-v" src="${tvEsc(vid)}" autoplay playsinline preload="auto"></video><div class="tvu-barre"><i id="tv-tuto-p"></i></div></div>
+        <div class="tvu-texte"><div class="tvu-sur">🎬 COMMENT JOUER</div><div class="tvu-titre"><span>${info.i}</span>${tvEsc(info.n)}</div>
+            ${P.rules ? `<ol>${tvArr(P.rules).map(r => `<li>${tvEsc(r)}</li>`).join('')}</ol>` : `<p>${tvEsc(info.d)}</p>`}
+            <div class="tvu-tags">${P.players ? `<span>👥 ${tvEsc(P.players)}</span>` : ''}${P.duration ? `<span>⏱ ${tvEsc(P.duration)}</span>` : ''}</div>
+            <div class="tvu-aide">Passer : bouton <b>Retour</b> ou <b>OK</b> de la télécommande, ou le téléphone de l’hôte</div></div></div>`;
+    document.body.appendChild(el); tvZoom();
+    const v = document.getElementById('tv-tuto-v'), barre = document.getElementById('tv-tuto-p');
+    v.onended = () => tvTutoFin();
+    v.onerror = () => tvTutoFin();
+    v.ontimeupdate = () => { if (barre && v.duration) barre.style.width = (v.currentTime / v.duration * 100).toFixed(1) + '%'; };
+    const p = v.play(); if (p && p.catch) p.catch(() => { v.muted = true; v.play().catch(() => {}); });      // navigateur qui refuse le son : on joue sans
+    if (typeof window.sfx === 'function') window.sfx('warp');
+}
+function tvTutoFermer() { const el = document.getElementById('tv-tuto'); if (!el) return; const v = el.querySelector('video'); try { if (v) { v.pause(); v.removeAttribute('src'); v.load(); } } catch (e) {} el.remove(); }
+function tvTutoFin() {
+    const el = document.getElementById('tv-tuto'); if (!el) return;
+    const m = el.dataset.mode; tvTutoFermer(); tvTutoEcrire({ tuto: null, ['tutos/' + m]: true });
+}
 
 // =====================================================================
 //  TÉLÉCOMMANDE : ⏯ pause pour tout le monde · ▲▼ taille du texte · Retour : « Quitter l'écran télé ? »
@@ -712,6 +799,7 @@ window.tvTouche = function (t) { if (tvVeille(false)) return; if (t === 'pause')
 // Retour : renvoie true si la télé s'en occupe (sinon l'app peut se fermer)
 window.tvRetour = function () {
     if (tvVeille(false)) return true;
+    if (document.getElementById('tv-tuto')) { tvTutoFin(); return true; }
     const c = document.getElementById('tv-confirme'); if (c) { c.remove(); return true; }
     if (!TV.code) return false;
     const el = document.createElement('div'); el.id = 'tv-confirme';
@@ -726,6 +814,7 @@ document.addEventListener('keydown', e => {
     const k = e.key;
     if (TV.code && tvVeille(false)) { TV.activite = Date.now(); e.preventDefault(); return; }      // une touche réveille l'écran
     TV.activite = Date.now();
+    if (document.getElementById('tv-tuto') && (k === 'Enter' || k === ' ')) { e.preventDefault(); tvTutoFin(); return; }
     if (k === 'MediaPlayPause' || k === 'MediaPlay' || k === 'MediaPause') { e.preventDefault(); tvPause(); return; }
     if (k === 'Escape' || k === 'GoBack' || k === 'BrowserBack') { if (tvRetour()) e.preventDefault(); return; }
     const conf = document.getElementById('tv-confirme');
@@ -1081,6 +1170,19 @@ function tvStyle() {
     #tv-equipe>span{padding:10px 30px;border-radius:99px;font:900 26px system-ui,sans-serif;color:#fff;letter-spacing:.03em;animation:tvEntre .5s ease both}
     #tv-equipe.rouge>span{background:rgba(185,28,28,.92);box-shadow:0 0 30px rgba(239,68,68,.6)}
     #tv-equipe.bleu>span{background:rgba(29,78,216,.92);box-shadow:0 0 30px rgba(59,130,246,.6)}
+    #tv-tuto{position:fixed;inset:0;z-index:10060;display:flex;align-items:center;justify-content:center;background:radial-gradient(ellipse at 30% 20%,#0c2340,#02040a 75%);color:#e2e8f0;font-family:system-ui,sans-serif;animation:tvEntre .5s ease both}
+    #tv-tuto .tvu-boite{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:40px;align-items:center;width:1500px;padding:20px}
+    #tv-tuto .tvu-video{position:relative;border-radius:22px;overflow:hidden;background:#000;border:2px solid rgba(34,211,238,.5);box-shadow:0 0 60px rgba(34,211,238,.25)}
+    #tv-tuto video{display:block;width:100%;max-height:700px;object-fit:contain;background:#000}
+    #tv-tuto .tvu-barre{height:6px;background:#0f172a}#tv-tuto .tvu-barre i{display:block;height:100%;width:0;background:linear-gradient(90deg,#22d3ee,#a78bfa);transition:width .3s linear}
+    #tv-tuto .tvu-sur{font:800 15px ui-monospace,monospace;letter-spacing:.3em;color:#67e8f9}
+    #tv-tuto .tvu-titre{display:flex;align-items:center;gap:14px;margin:8px 0 16px;font:900 40px system-ui,sans-serif;color:#fde68a}
+    #tv-tuto .tvu-titre span{font-size:52px}
+    #tv-tuto ol{margin:0;padding-left:24px;font-size:20px;line-height:1.5;color:#e2e8f0}
+    #tv-tuto li{margin-bottom:10px}
+    #tv-tuto .tvu-tags{display:flex;gap:10px;margin-top:14px}
+    #tv-tuto .tvu-tags span{padding:6px 12px;border-radius:99px;background:#0b1222;border:1px solid #334155;font:700 15px ui-monospace,monospace}
+    #tv-tuto .tvu-aide{margin-top:22px;font-size:16px;color:#64748b}
     @keyframes tvEntre{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
     @keyframes tvPulse{50%{opacity:.45}}
     @media (max-width:700px){#tele-root .tv-salon,#tele-root .tv-deux{grid-template-columns:1fr}#tele-root .tv-jeu{zoom:1}}`;
