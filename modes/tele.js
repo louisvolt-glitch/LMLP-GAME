@@ -52,7 +52,19 @@ function tvDemarrer(code) {
     window.set(presence, { t: Date.now() }).catch(() => {});
     try { window.onDisconnect(presence).remove(); } catch (e) {}
     tvStyle(); tvCadre(); document.body.classList.add('tv-pret');
-    TV.arret = window.onValue(window.ref(window.db, 'salons/' + code), snap => { TV.data = snap.val(); tvRendu(); });
+    TV.activite = Date.now();
+    TV.arret = window.onValue(window.ref(window.db, 'salons/' + code), snap => { TV.data = snap.val(); TV.activite = Date.now(); tvVeille(false); tvRendu(); });
+    // 📡 Connexion : bandeau si le Wi-Fi coupe, retour automatique au salon quand il revient
+    TV.coupe = false;
+    TV.arretCnx = window.onValue(window.ref(window.db, '.info/connected'), s => {
+        if (s.val() === true) {
+            if (TV.coupe) { window.set(presence, { t: Date.now() }).catch(() => {}); try { window.onDisconnect(presence).remove(); } catch (e) {} }
+            TV.coupe = false; TV.coupeDepuis = 0; clearTimeout(TV.coupeT); tvBandeau(false);
+        } else {
+            TV.coupe = true; TV.coupeDepuis = TV.coupeDepuis || Date.now(); clearTimeout(TV.coupeT);
+            TV.coupeT = setTimeout(() => { if (TV.coupe) tvBandeau(true); }, 2500);
+        }
+    });
     TV.ticker = setInterval(tvTic, 250);
     // garder l'écran allumé
     try { if (navigator.wakeLock) navigator.wakeLock.request('screen').then(l => TV.reveilEcran = l).catch(() => {}); } catch (e) {}
@@ -60,7 +72,9 @@ function tvDemarrer(code) {
 }
 window.quitterEcranTele = function () {
     try { if (TV.arret) TV.arret(); } catch (e) {}
-    clearInterval(TV.ticker); TV.ticker = null;
+    try { if (TV.arretCnx) TV.arretCnx(); } catch (e) {}
+    clearInterval(TV.ticker); TV.ticker = null; clearTimeout(TV.coupeT); TV.coupe = false;
+    ['tv-ambiance', 'tv-pause', 'tv-ecovue', 'tv-bandeau', 'tv-confirme'].forEach(id => { const e = document.getElementById(id); if (e) e.remove(); });
     tvNettoyer();
     if (TV.code && TV.id) window.update(window.ref(window.db, 'salons/' + TV.code + '/teles'), { [TV.id]: null }).catch(() => {});
     try { localStorage.removeItem('lmlp-tele'); } catch (e) {}
@@ -96,8 +110,8 @@ function tvCadre() {
 }
 // Sur une télé, la page fait souvent ~960 px de large : on agrandit la mise en page à 1600 px puis on la réduit à l'écran
 function tvZoom() {
-    const z = String(Math.min(1, (window.innerWidth || 1600) / 1600));
-    document.querySelectorAll('#tele-root > .tv-barre, #tele-root > #tv-scene, #tele-root > .tv-accueil').forEach(el => { el.style.zoom = z; });
+    const z = String(Math.min(1, (window.innerWidth || 1600) / 1600) * (TV.echelle || 1));      // × taille du texte choisie à la télécommande
+    document.querySelectorAll('#tele-root > .tv-barre, #tele-root > #tv-scene, #tele-root > .tv-accueil, .tv-z').forEach(el => { el.style.zoom = z; });
 }
 window.addEventListener('resize', tvZoom);
 function tvNettoyer() { const f = TV.cleanups; TV.cleanups = []; f.forEach(fn => { try { fn(); } catch (e) {} }); }
@@ -107,6 +121,7 @@ function tvRendu() {
     const cm = document.getElementById('tv-code-mini'); if (cm) cm.textContent = TV.code;
     if (!d) { tvScene('ferme', () => `<div class="tv-centre"><div class="tv-gros">🛰️</div><h1>Salon fermé</h1><p>Le salon ${tvEsc(TV.code)} n’existe plus.</p><button class="tv-btn" onclick="quitterEcranTele()">Retour à l’accueil</button></div>`); return; }
     window.mchData = d;      // avatars utilisés par les révélations du moteur « manches »
+    tvHorloge(d); tvAmbiance(d);
     if (d.status !== 'IN_GAME') { tvQuitterDirect(); try { tvSons(d); } catch (e) {} tvSalon(d); return; }
     const mode = d.selectedMode;
     if (TV_DIRECT[mode]) { tvDirect(d, mode); return; }      // ces jeux jouent déjà leurs propres sons
@@ -127,12 +142,19 @@ function tvScene(cle, construire) {
 }
 function tvTic() {
     const d = TV.data; if (!d) return;
+    let urgence = false;
     document.querySelectorAll('[data-tv-fin]').forEach(el => {
         const fin = +el.getAttribute('data-tv-fin'), s = Math.max(0, Math.ceil((fin - Date.now()) / 1000));
         const t = '⏱ ' + s + ' s'; if (el.textContent !== t) el.textContent = t;
         el.classList.toggle('tv-urgent', s <= 5);
         if (s > 0 && s <= 10 && !document.body.classList.contains('tv-direct')) tvSonUnique('tic:' + fin + ':' + s, () => tvTicTac(s));
+        if (s > 0 && s <= 5 && el.offsetParent) urgence = true;
     });
+    const a = document.getElementById('tv-ambiance'); if (a) a.classList.toggle('urgence', urgence && !(d.status === 'IN_GAME' && d.pause));
+    // écran de veille : salon sans activité depuis 10 minutes
+    if (d.status !== 'IN_GAME' && Date.now() - (TV.activite || Date.now()) > TV_VEILLE) tvVeille(true);
+    // Wi-Fi coupé depuis plus de 90 s : on recharge la page (l'app revient toute seule au dernier salon)
+    if (TV.coupe && TV.coupeDepuis && Date.now() - TV.coupeDepuis > 90000 && navigator.onLine !== false) { TV.coupeDepuis = 0; try { localStorage.setItem('lmlp-tele-dernier', TV.code); } catch (e) {} location.reload(); }
 }
 
 // ---------- Salon : QR code, code, joueurs et jeu choisi ----------
@@ -521,6 +543,7 @@ function tvCompte(nom, v, sonPlus, sonMoins) {
     TV.cpt = TV.cpt || {};
     const avant = TV.cpt[nom]; TV.cpt[nom] = v;
     if (avant == null || Date.now() < (TV.sonDes || 0)) return;
+    if (v > avant && (sonPlus === 'touche' || nom === 'ano-sortis')) tvFlash();      // ✨ quelqu'un a trouvé
     if (v > avant && sonPlus) window.sfx && window.sfx(sonPlus);
     else if (v < avant && sonMoins) window.sfx && window.sfx(sonMoins);
 }
@@ -536,14 +559,14 @@ function tvSons(d) {
         if (idx >= total) { un('quiz-fin', 'victoire'); return; }
         un('quiz-q:' + idx, 'tour');
         tvCompte('quiz-rep:' + idx, Object.keys(rep).length, 'clic');
-        if (J.length && J.every(p => rep[p.name])) un('quiz-corr:' + idx, 'carte');
+        if (J.length && J.every(p => rep[p.name])) { un('quiz-corr:' + idx, 'carte'); if (Object.values(rep).some(r => r && r.isCorrect)) un('quiz-or:' + idx, () => tvFlash()); }
         return;
     }
     const mg = d.mancheGame;
     if (mg && mg.mode === m) {
         if (mg.status === 'FINISHED') { un('m-fin:' + mg.startedAt, 'victoire'); return; }
         const k = mg.startedAt + ':' + mg.round;
-        if (mg.phase === 'REVEAL') un('m-rev:' + k, 'carte'); else { un('m-r:' + k, mg.round > 1 ? 'tour' : 'depart'); tvCompte('m-rep:' + k, Object.keys(((mg.answers || {})['r' + mg.round]) || {}).length, 'clic'); }
+        if (mg.phase === 'REVEAL') { un('m-rev:' + k, 'carte'); un('m-or:' + k, () => tvFlash()); } else { un('m-r:' + k, mg.round > 1 ? 'tour' : 'depart'); tvCompte('m-rep:' + k, Object.keys(((mg.answers || {})['r' + mg.round]) || {}).length, 'clic'); }
         return;
     }
     const g = d.impostorGame && m === 'impostor' ? d.impostorGame
@@ -650,6 +673,112 @@ window.tvTelephone = function (d) {
 };
 window.tvActionTel = function () { const f = TV.telAction; if (typeof f === 'function') f(); if (typeof window.sfx === 'function') window.sfx('clic'); };
 window.tvVoirTelephone = function () { const el = document.getElementById('tv-tel'); if (el) { TV.telMasque = el.dataset.cle; el.remove(); } };
+
+// =====================================================================
+//  TÉLÉCOMMANDE : ⏯ pause pour tout le monde · ▲▼ taille du texte · Retour : « Quitter l'écran télé ? »
+// =====================================================================
+TV.echelle = (function () { try { return Math.min(1.5, Math.max(0.7, parseFloat(localStorage.getItem('lmlp-tele-echelle')) || 1)); } catch (e) { return 1; } })();
+const TV_VEILLE = 10 * 60 * 1000;
+function tvMaintenant() { return typeof SYS_REAL_NOW === 'function' ? SYS_REAL_NOW() : Date.now(); }
+// l'horloge du jeu suit les pauses du salon (les chronos de la télé se figent aussi)
+function tvHorloge(d) {
+    if (typeof sysClock === 'undefined') return;
+    sysClock.total = Number(d.pauseTotal) || 0;
+    sysClock.pauseAt = d.status === 'IN_GAME' && d.pause ? (Number(d.pause.t) || tvMaintenant()) : 0;
+    sysClock.gele = false;
+}
+function tvToast(txt) {
+    let t = document.getElementById('tv-toast');
+    if (!t) { t = document.createElement('div'); t.id = 'tv-toast'; t.innerHTML = '<span class="tv-z"></span>'; document.body.appendChild(t); tvZoom(); }
+    t.firstChild.textContent = txt; t.classList.remove('vu'); void t.offsetWidth; t.classList.add('vu');
+    clearTimeout(TV.toastT); TV.toastT = setTimeout(() => t.classList.remove('vu'), 2200);
+}
+function tvPause() {
+    const d = TV.data;
+    if (!TV.code || !d || d.status !== 'IN_GAME') { tvToast('⏯ La pause fonctionne pendant une partie'); return; }
+    const now = tvMaintenant();
+    const upd = d.pause ? { pause: null, pauseTotal: (Number(d.pauseTotal) || 0) + Math.max(0, now - (Number(d.pause.t) || now)) }
+        : { pause: { by: TV_NOM, t: now } };
+    window.update(window.ref(window.db, 'salons/' + TV.code), upd).catch(() => tvToast('Pause impossible : connexion perdue'));
+}
+function tvEchelle(delta) {
+    TV.echelle = Math.round(Math.min(1.5, Math.max(0.7, (TV.echelle || 1) + delta)) * 10) / 10;
+    try { localStorage.setItem('lmlp-tele-echelle', TV.echelle); } catch (e) {}
+    tvZoom(); tvToast('🔍 Taille du texte : ' + Math.round(TV.echelle * 100) + ' %');
+}
+window.tvTouche = function (t) { if (tvVeille(false)) return; if (t === 'pause') tvPause(); };
+// Retour : renvoie true si la télé s'en occupe (sinon l'app peut se fermer)
+window.tvRetour = function () {
+    if (tvVeille(false)) return true;
+    const c = document.getElementById('tv-confirme'); if (c) { c.remove(); return true; }
+    if (!TV.code) return false;
+    const el = document.createElement('div'); el.id = 'tv-confirme';
+    el.innerHTML = `<div class="tvc-boite tv-z"><div style="font-size:64px">📺</div><h2>Quitter l’écran télé ?</h2><p>La partie continue sur les téléphones.</p>
+        <div class="tvc-btns"><button id="tvc-non" onclick="tvRetour()">Rester</button><button id="tvc-oui" onclick="document.getElementById('tv-confirme').remove();quitterEcranTele()">Quitter</button></div></div>`;
+    document.body.appendChild(el); tvZoom();
+    setTimeout(() => { const b = document.getElementById('tvc-non'); if (b) b.focus(); }, 50);
+    return true;
+};
+document.addEventListener('keydown', e => {
+    if (!window.estTele && !TV_APPLI) return;
+    const k = e.key;
+    if (TV.code && tvVeille(false)) { TV.activite = Date.now(); e.preventDefault(); return; }      // une touche réveille l'écran
+    TV.activite = Date.now();
+    if (k === 'MediaPlayPause' || k === 'MediaPlay' || k === 'MediaPause') { e.preventDefault(); tvPause(); return; }
+    if (k === 'Escape' || k === 'GoBack' || k === 'BrowserBack') { if (tvRetour()) e.preventDefault(); return; }
+    const conf = document.getElementById('tv-confirme');
+    if (conf) {
+        if (k === 'ArrowLeft' || k === 'ArrowRight' || k === 'ArrowUp' || k === 'ArrowDown') {
+            e.preventDefault(); const a = document.getElementById('tvc-non'), b = document.getElementById('tvc-oui'); (document.activeElement === a ? b : a).focus();
+        }
+        return;
+    }
+    if (TV.code && !document.body.classList.contains('tv-direct') && (k === 'ArrowUp' || k === 'ArrowDown')) { e.preventDefault(); tvEchelle(k === 'ArrowUp' ? 0.1 : -0.1); }
+}, true);
+
+// =====================================================================
+//  AMBIANCE : lueur rouge (5 dernières secondes), flash doré (quelqu'un trouve), pénombre (votes secrets), pause
+// =====================================================================
+function tvAmbiance(d) {
+    let a = document.getElementById('tv-ambiance');
+    if (!a) { a = document.createElement('div'); a.id = 'tv-ambiance'; document.body.appendChild(a); }
+    const jeu = d.status === 'IN_GAME', m = d.selectedMode;
+    const secret = jeu && ((m === 'impostor' && d.impostorGame && d.impostorGame.status === 'VOTE')
+        || (m === 'dictionnaire' && d.dicoGame && d.dicoGame.phase === 'VOTER'));
+    a.classList.toggle('sombre', !!secret);
+    let p = document.getElementById('tv-pause');
+    if (jeu && d.pause) {
+        if (!p) { p = document.createElement('div'); p.id = 'tv-pause'; document.body.appendChild(p); }
+        const h = `<div class="tv-z"><div class="tvp-i">⏸</div><h1>PAUSE</h1><p>Mise en pause par <b>${tvEsc(d.pause.by || '?')}</b></p><p class="tvp-aide">Appuyez sur ⏯ de la télécommande, ou sur le bouton pause d’un téléphone, pour reprendre.</p></div>`;
+        if (p._h !== h) { p._h = h; p.innerHTML = h; tvZoom(); }
+        if (TV.pauseVue !== d.pause.t) { TV.pauseVue = d.pause.t; if (typeof window.sfx === 'function') window.sfx('sas'); }
+    } else if (p) p.remove();
+}
+function tvFlash() {
+    const a = document.getElementById('tv-ambiance'); if (!a) return;
+    a.classList.remove('flash'); void a.offsetWidth; a.classList.add('flash');
+    clearTimeout(TV.flashT); TV.flashT = setTimeout(() => a.classList.remove('flash'), 1300);
+}
+
+// ---------- 📡 Bandeau de connexion perdue ----------
+function tvBandeau(on) {
+    let b = document.getElementById('tv-bandeau');
+    if (!on) { if (b) b.remove(); return; }
+    if (!b) { b = document.createElement('div'); b.id = 'tv-bandeau'; b.innerHTML = '<span class="tv-z">📡 Connexion perdue… reconnexion en cours<span class="tvb-pts"><i>.</i><i>.</i><i>.</i></span></span>'; document.body.appendChild(b); tvZoom(); }
+}
+window.addEventListener('offline', () => { if (TV.code) { TV.coupe = true; TV.coupeDepuis = TV.coupeDepuis || Date.now(); tvBandeau(true); } });
+
+// ---------- 🌌 Écran de veille (salon inactif depuis 10 minutes) ----------
+function tvVeille(on) {
+    let v = document.getElementById('tv-ecovue');
+    if (!on) { if (v) { v.remove(); return true; } return false; }
+    if (v || !TV.code) return false;
+    v = document.createElement('div'); v.id = 'tv-ecovue';
+    v.innerHTML = `<div class="ev-etoiles"></div><div class="ev-etoiles ev-2"></div>
+        <div class="ev-boite"><div class="tv-z"><div class="ev-logo">📺 POSTE DE COMMANDEMENT</div><div class="ev-sur">CODE DU SALON</div><div class="ev-code">${tvEsc(TV.code)}</div><div class="ev-aide">En attente de l’équipage…</div></div></div>`;
+    document.body.appendChild(v); tvZoom();
+    return false;
+}
 
 // ------------------------------- Lien d'invitation : ?salon=CODE -------------------------------
 (function () {
@@ -799,6 +928,43 @@ function tvStyle() {
     #tele-root .tv-accueil .tv-btn{font-size:28px;padding:16px 40px;border:3px solid transparent;outline:none}
     #tele-root #tv-acc-msg{margin-top:24px;font-size:22px;color:#fbbf24;min-height:1.4em}
     #tele-root .tv-membre.veille{opacity:.45;filter:grayscale(.7)}
+    #tv-ambiance{position:fixed;inset:0;pointer-events:none;z-index:10055;transition:background .9s ease}
+    #tv-ambiance.sombre{background:radial-gradient(ellipse at center,rgba(0,0,0,0) 30%,rgba(0,0,0,.65) 100%),rgba(2,6,23,.3)}
+    #tv-ambiance.urgence{animation:tvRouge 1s ease-in-out infinite}
+    @keyframes tvRouge{0%,100%{box-shadow:inset 0 0 50px rgba(239,68,68,.25)}50%{box-shadow:inset 0 0 170px rgba(239,68,68,.7)}}
+    #tv-ambiance.flash::after{content:'';position:absolute;inset:0;background:radial-gradient(ellipse at center,rgba(253,224,71,.28),rgba(253,224,71,0) 70%);box-shadow:inset 0 0 160px rgba(250,204,21,.75);animation:tvOr 1.2s ease-out both}
+    @keyframes tvOr{0%{opacity:0}15%{opacity:1}100%{opacity:0}}
+    #tv-pause{position:fixed;inset:0;z-index:10058;display:flex;align-items:center;justify-content:center;text-align:center;background:rgba(2,6,23,.92);color:#e2e8f0;font-family:system-ui,sans-serif}
+    #tv-pause .tvp-i{font-size:110px;line-height:1;color:#fbbf24;animation:tvPulse 1.6s infinite}
+    #tv-pause h1{font:900 80px system-ui,sans-serif;letter-spacing:.2em;color:#fde68a;margin:10px 0}
+    #tv-pause p{font-size:26px;color:#cbd5e1;margin:6px}
+    #tv-pause .tvp-aide{font-size:20px;color:#64748b;margin-top:22px}
+    #tv-toast{position:fixed;left:0;right:0;bottom:7vh;display:flex;justify-content:center;z-index:10070;opacity:0;transform:translateY(20px);transition:opacity .25s,transform .25s;pointer-events:none}
+    #tv-toast>span{padding:14px 28px;border-radius:99px;background:rgba(2,6,23,.92);border:1px solid rgba(34,211,238,.5);color:#e0f2fe;font:700 24px system-ui,sans-serif}
+    #tv-toast.vu{opacity:1;transform:none}
+    #tv-confirme{position:fixed;inset:0;z-index:10068;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.7);font-family:system-ui,sans-serif;color:#e2e8f0;text-align:center}
+    #tv-confirme .tvc-boite{padding:40px 60px;border-radius:28px;background:#0b1222;border:2px solid #22d3ee;box-shadow:0 0 60px rgba(34,211,238,.3)}
+    #tv-confirme h2{font:900 40px system-ui,sans-serif;color:#a5f3fc;margin:10px 0}
+    #tv-confirme p{font-size:22px;color:#94a3b8;margin-bottom:28px}
+    #tv-confirme .tvc-btns{display:flex;gap:20px;justify-content:center}
+    #tv-confirme button{min-width:190px;padding:16px 30px;border-radius:16px;border:3px solid #334155;background:#1e293b;color:#fff;font:800 24px system-ui,sans-serif;outline:none}
+    #tv-confirme button:focus{border-color:#22d3ee;background:#0e7490;box-shadow:0 0 0 6px rgba(34,211,238,.3)}
+    #tv-confirme #tvc-oui:focus{border-color:#f87171;background:#991b1b;box-shadow:0 0 0 6px rgba(248,113,113,.3)}
+    #tv-bandeau{position:fixed;top:12px;left:0;right:0;display:flex;justify-content:center;z-index:10066;pointer-events:none}
+    #tv-bandeau>span{padding:12px 26px;border-radius:99px;background:rgba(127,29,29,.92);border:2px solid #f87171;color:#fee2e2;font:800 22px system-ui,sans-serif;box-shadow:0 0 30px rgba(239,68,68,.4)}
+    #tv-bandeau .tvb-pts i{font-style:normal;animation:tvPts 1.2s infinite}#tv-bandeau .tvb-pts i:nth-child(2){animation-delay:.2s}#tv-bandeau .tvb-pts i:nth-child(3){animation-delay:.4s}
+    @keyframes tvPts{0%,100%{opacity:.2}50%{opacity:1}}
+    #tv-ecovue{position:fixed;inset:0;z-index:10062;background:#000;overflow:hidden;font-family:system-ui,sans-serif}
+    #tv-ecovue .ev-etoiles{position:absolute;inset:-60%;opacity:.55;background-image:radial-gradient(1.5px 1.5px at 20% 30%,#fff,transparent),radial-gradient(1px 1px at 70% 60%,#cbd5e1,transparent),radial-gradient(2px 2px at 40% 80%,#a5f3fc,transparent),radial-gradient(1px 1px at 85% 20%,#fff,transparent),radial-gradient(1.5px 1.5px at 10% 70%,#e0f2fe,transparent);background-size:340px 340px;animation:evDerive 160s linear infinite}
+    #tv-ecovue .ev-2{background-size:520px 520px;opacity:.35;animation-duration:260s;animation-direction:reverse}
+    @keyframes evDerive{to{transform:translate(340px,170px)}}
+    #tv-ecovue .ev-boite{position:absolute;width:300px;text-align:center;color:#67e8f9;opacity:.7;animation:evX 29s linear infinite alternate,evY 19s linear infinite alternate}
+    #tv-ecovue .ev-logo{font:800 15px ui-monospace,monospace;letter-spacing:.25em;color:#38bdf8}
+    #tv-ecovue .ev-sur{margin-top:14px;font:800 13px ui-monospace,monospace;letter-spacing:.3em;color:#64748b}
+    #tv-ecovue .ev-code{font:900 76px ui-monospace,monospace;letter-spacing:.2em;color:#fde68a;opacity:.85}
+    #tv-ecovue .ev-aide{font-size:16px;color:#475569}
+    @keyframes evX{from{left:2vw}to{left:calc(98vw - 300px)}}
+    @keyframes evY{from{top:3vh}to{top:calc(97vh - 140px)}}
     @keyframes tvEntre{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
     @keyframes tvPulse{50%{opacity:.45}}
     @media (max-width:700px){#tele-root .tv-salon,#tele-root .tv-deux{grid-template-columns:1fr}#tele-root .tv-jeu{zoom:1}}`;
