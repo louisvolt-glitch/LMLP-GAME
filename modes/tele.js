@@ -142,7 +142,8 @@ function tvSalon(d) {
             <div class="tv-sur" style="margin-top:14px">CODE DU SALON</div><div class="tv-code">${tvEsc(TV.code)}</div></div>
         <div class="tv-droite"><div id="tv-mode"></div><div class="tv-sur">ÉQUIPAGE À BORD</div><div class="tv-equipage" id="tv-equipage"></div></div></div>`);
     const qr = document.getElementById('tv-qr');
-    if (qr && TV.qrUrl !== url + (window.qrcode ? '1' : '0')) { TV.qrUrl = url + (window.qrcode ? '1' : '0'); qr.innerHTML = tvQR(url); }
+    const cleQR = url + (window.qrcode ? '1' : '0');
+    if (qr && qr.dataset.cle !== cleQR) { qr.dataset.cle = cleQR; qr.innerHTML = tvQR(url); }      // redessiné aussi quand l'écran du salon est reconstruit (retour de partie)
     const J = tvJoueurs(d);
     tvHTML(document.getElementById('tv-equipage'), J.length ? J.map(p => `<div class="tv-membre${p.isReady ? ' pret' : ''}${p.absent ? ' veille' : ''}">${tvAvatar(d, p.name, 64)}<b>${tvEsc(p.name)}</b><span>${p.absent ? '💤 En veille' : p.isHost ? '👑 Hôte' : p.isReady ? '✅ Prêt' : '⏳'}</span></div>`).join('')
         : '<div class="tv-vide">En attente des premiers joueurs…</div>');
