@@ -286,6 +286,8 @@
     <script src="./modes/conseil.js"></script>
     <script src="./modes/expedition.js"></script>
     <script src="./modes/expedition-3d.js"></script>
+    <script src="./modes/dictionnaire-mots.js"></script>
+    <script src="./modes/dictionnaire.js"></script>
     <script src="./modes/dessin.js"></script>
     <script src="./modes/desamorcage.js"></script>
 
@@ -415,6 +417,7 @@ window.rejoindreSalonFirebase = function(codeSalon, callbackMiseAJour) {
                         'conseil': { name: 'Conseil de bord', icon: '🗳️', desc: '« Qui à bord est le plus susceptible de… ? » Votez en secret, puis découvrez le verdict de l’équipage.' },
                         'desamorcage': { name: 'Charge instable', icon: '☢️', desc: 'Coopératif : un démineur face à la charge en 3D, les experts guident avec le manuel de neutralisation.' },
                         'expedition': { name: 'Expédition sur l’épave', icon: '🛰️', desc: 'Explorez une épave salle par salle : partagez les cristaux, mais rentrez avant que le même danger frappe deux fois.' },
+                        'dictionnaire': { name: 'Archives truquées', icon: '📜', desc: 'Un mot oublié des archives terriennes : inventez une fausse définition crédible et piégez l’équipage.' }
                     };
                     
                     const mInfo = modeMap[data.selectedMode] || modeMap['quiz'];
@@ -526,6 +529,8 @@ window.rejoindreSalonFirebase = function(codeSalon, callbackMiseAJour) {
     			if (typeof renderDesamorcageScreen === 'function') renderDesamorcageScreen(data);
 		    } else if (selectedMode === 'expedition') {
     			if (typeof renderExpeditionScreen === 'function') renderExpeditionScreen(data);
+		    } else if (selectedMode === 'dictionnaire') {
+    			if (typeof renderDictionnaireScreen === 'function') renderDictionnaireScreen(data);
 		    }
                 } else if (data.status === 'LOBBY') {
     			if (prevStatus === 'IN_GAME') resetReadyState();   // fin de partie → plus prêt
@@ -968,6 +973,10 @@ window.rejoindreSalonFirebase = function(codeSalon, callbackMiseAJour) {
                         <span class="text-slate-200">Expédition sur l’épave</span>
                         <span class="text-[9px] text-cyan-400 flex items-center gap-1.5">Activer <span class="dot-indicator hidden w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]"></span></span>
                     </div>
+                    <div onclick="selectProtocol('Archives truquées', '📜', 'Un mot oublié des archives terriennes : inventez une fausse définition crédible et piégez l’équipage.', 'dictionnaire')" id="protocol-btn-dictionnaire" class="p-1 bg-black/40 border border-cyan-500/25 hover:border-cyan-400 cursor-pointer transition flex items-center justify-between rounded-sm">
+                        <span class="text-slate-200">Archives truquées</span>
+                        <span class="text-[9px] text-cyan-400 flex items-center gap-1.5">Activer <span class="dot-indicator hidden w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]"></span></span>
+                    </div>
                 </div>
             </div>
 
@@ -1195,6 +1204,27 @@ window.rejoindreSalonFirebase = function(codeSalon, callbackMiseAJour) {
                         </select>
                     </div>
                     <div class="text-[10px] text-slate-500">Le curseur ci-dessus règle le temps pour choisir « Continuer » ou « Rentrer » (5 à 90 s). Sans réponse, l’explorateur rentre au vaisseau.</div>
+                </div>
+
+                <!-- Options Archives truquées -->
+                <div id="host-settings-dictionnaire" class="hidden space-y-1 text-xs shrink-0">
+                    <div class="text-[11px] text-slate-400 uppercase tracking-wide">OPTIONS ARCHIVES TRUQUÉES</div>
+                    <div>
+                        <span class="text-slate-300 text-[11px]">Nombre d’archives (questions) :</span>
+                        <select id="setting-dico-nb" onchange="updateHostSettings()" class="w-full bg-black/50 border border-cyan-500/40 text-cyan-300 px-2 py-1 text-xs mt-0.5">
+                            <option value="3">3 archives (≈ 8 min)</option><option value="4">4 archives (≈ 10 min)</option><option value="5">5 archives (≈ 13 min)</option><option value="6" selected>6 archives (≈ 15 min)</option><option value="8">8 archives (≈ 20 min)</option><option value="10">10 archives (≈ 25 min)</option><option value="12">12 archives (≈ 30 min)</option><option value="15">15 archives (≈ 38 min)</option>
+                        </select>
+                    </div>
+                    <div>
+                        <span class="text-slate-300 text-[11px]">Types de questions (mélangées) :</span>
+                        <div class="grid grid-cols-2 gap-x-2 gap-y-0.5 mt-0.5 text-[11px] text-slate-300">
+                            <label class="flex items-center gap-1 cursor-pointer"><input type="checkbox" class="dm-cat-cb accent-cyan-400" value="mot" checked onchange="updateHostSettings()"> 📜 Mots rares</label>
+                            <label class="flex items-center gap-1 cursor-pointer"><input type="checkbox" class="dm-cat-cb accent-cyan-400" value="expr" checked onchange="updateHostSettings()"> 💬 Expressions</label>
+                            <label class="flex items-center gap-1 cursor-pointer"><input type="checkbox" class="dm-cat-cb accent-cyan-400" value="sigle" checked onchange="updateHostSettings()"> 🔤 Sigles</label>
+                            <label class="flex items-center gap-1 cursor-pointer"><input type="checkbox" class="dm-cat-cb accent-cyan-400" value="invention" checked onchange="updateHostSettings()"> ⚙️ Inventions</label>
+                        </div>
+                    </div>
+                    <div class="text-[10px] text-slate-500">Le curseur ci-dessus règle le temps pour écrire sa fausse définition (30 à 180 s). Le temps de vote s’adapte au nombre de définitions.</div>
                 </div>
 
                 <!-- Options Magnat Galactique -->
@@ -2026,6 +2056,9 @@ if (mode === 'codenames') {
             } else if (mode === 'expedition') {
                 displayEl.innerText = `${s.exNb || 5} expédition${(s.exNb || 5) > 1 ? 's' : ''} | ${timer}s pour décider`;
                 if (catDisplayEl) { catDisplayEl.innerHTML = ''; catDisplayEl.classList.add('hidden'); }
+            } else if (mode === 'dictionnaire') {
+                displayEl.innerText = `${s.dmNb || 6} archives | ${timer}s pour écrire | ${(s.dmCats || 'mot,expr,sigle,invention').split(',').map(c => ({ mot: '📜', expr: '💬', sigle: '🔤', invention: '⚙️' })[c] || '').join(' ')}`;
+                if (catDisplayEl) { catDisplayEl.innerHTML = ''; catDisplayEl.classList.add('hidden'); }
             } else if (mode === 'dessin') {
                 const th = (window.DV_THEMES || {})[s.dvTheme] || '🎲 Mixte';
                 displayEl.innerText = s.dvMode === 'tele'
@@ -2319,6 +2352,8 @@ function launchGame() {
     			if (typeof window.startDesamorcageGame === 'function') window.startDesamorcageGame();
 		} else if (state.selectedMode === 'expedition') {
     			if (typeof window.startExpeditionGame === 'function') window.startExpeditionGame();
+		} else if (state.selectedMode === 'dictionnaire') {
+    			if (typeof window.startDictionnaireGame === 'function') window.startDictionnaireGame();
                 } else {
                     // Pour les autres jeux, on pousse directement le statut
                     window.mettreAJourSalonFirebase(window.currentCodeSalon, { status: 'IN_GAME' });
@@ -2441,6 +2476,8 @@ function showScreen(id) {
 		const dsMode = document.getElementById('setting-ds-mode')?.value || 'normal';
 		const dsDem = document.getElementById('setting-ds-demineur')?.value || '';
 		const exNb = document.getElementById('setting-ex-nb')?.value || 5;
+		const dmNb = document.getElementById('setting-dico-nb')?.value || 6;
+		const dmCats = [...document.querySelectorAll('.dm-cat-cb:checked')].map(c => c.value).join(',') || 'mot';
 
                 window.mettreAJourSalonFirebase(window.currentCodeSalon, { 
                     settings: {
@@ -2470,7 +2507,9 @@ function showScreen(id) {
 			dsNiveau: dsNiveau,
 			dsMode: dsMode,
 			dsDem: dsDem,
-			exNb: exNb
+			exNb: exNb,
+			dmNb: dmNb,
+			dmCats: dmCats
                     }
                 });
             }
@@ -2749,6 +2788,20 @@ const protocolData = {
         sync: "60%",
         settingsId: "host-settings-expedition"
     },
+    'dictionnaire': {
+        rules: [
+            "ARCHIV-9, l'ordinateur de bord, a retrouvé des archives terriennes : mots rares, expressions anciennes ou québécoises, sigles du Québec et inventions insolites. Chacun invente en secret une fausse réponse, assez crédible pour tromper l'équipage.",
+            "Les fausses définitions sont mélangées avec la vraie. Votez pour celle que vous croyez officielle, et donnez un coup de cœur 😂 à la plus drôle.",
+            "+2 si vous trouvez la vraie définition, +1 pour chaque joueur piégé par la vôtre, +1 par coup de cœur reçu. Écrire (presque) la vraie définition rapporte +3.",
+            "Vous connaissez déjà la réponse ? Appuyez sur « Je connais la réponse » : vous passez la manche, sans tricher. Attention : une fois par partie, ARCHIV-9 sabote le vote en glissant son propre leurre…"
+        ],
+        players: "2 - 12 JOUEURS",
+        duration: "10-30 MIN",
+        complexity: "25%",
+        sync: "85%",
+        settingsId: "host-settings-dictionnaire",
+        hint: "Temps pour écrire : réglez le curseur ci-dessus (30 à 180 s). Plus on est nombreux, plus c'est drôle !"
+    },
     'desamorcage': {
         rules: [
             "Un membre d'équipage, le démineur, est seul face à la charge instable affichée en 3D sur grand écran. Il la fait tourner, zoome sur les modules et les manipule, mais n'a aucune instruction.",
@@ -2833,7 +2886,7 @@ function appliquerChangementProtocole(name, icon, desc, modeKey) {
     const allSettings = [
         'host-settings-quiz', 'host-settings-geo', 'host-settings-cine', 
         'host-settings-codenames', 'host-settings-petitsbac', 
-        'host-settings-impostor', 'host-settings-anomaly', 'host-settings-manches', 'host-settings-magnat', 'host-settings-bataille', 'host-settings-missive', 'host-settings-machines', 'host-settings-dessin', 'host-settings-desamorcage', 'host-settings-conseil', 'host-settings-expedition'
+        'host-settings-impostor', 'host-settings-anomaly', 'host-settings-manches', 'host-settings-magnat', 'host-settings-bataille', 'host-settings-missive', 'host-settings-machines', 'host-settings-dessin', 'host-settings-desamorcage', 'host-settings-conseil', 'host-settings-expedition', 'host-settings-dictionnaire'
     ];
     allSettings.forEach(id => {
         const el = document.getElementById(id);
@@ -2863,6 +2916,7 @@ if (timerSlider) {
     missive: { min: 15, max: 120, step: 5, value: 45 },
     dessin: { min: 40, max: 150, step: 10, value: 80 },
     expedition: { min: 5, max: 90, step: 1, value: 20 },
+    dictionnaire: { min: 30, max: 180, step: 5, value: 75 },
     geoguessr: { min: 15, max: 300, step: 5, value: 60 },
     'default': { min: 5,  max: 60,  step: 1, value: 20 }
 };
@@ -2939,7 +2993,8 @@ if (timerSection) timerSection.classList.toggle('hidden', modeKey === 'codenames
             dessin:     { t: 'solo',    a: ['creatif', 'rire', 'parole'] },
             conseil:    { t: 'solo',    a: ['rire', 'parole'] },
             desamorcage: { t: 'coop',   a: ['parole', 'observation', 'reflexes'] },
-            expedition: { t: 'solo',    a: ['bluff', 'strategie', 'rire'] }
+            expedition: { t: 'solo',    a: ['bluff', 'strategie', 'rire'] },
+            dictionnaire: { t: 'solo',  a: ['bluff', 'rire', 'creatif', 'parole'] }
         };
         const FILTRES_GROUPES = [
             { g: 'joueurs', n: 'Joueurs', unique: true, o: [['salon', '👥 Salon actuel'], ['1', 'Solo'], ['2', '2'], ['3', '3'], ['4', '4'], ['5', '5 et +']] },
