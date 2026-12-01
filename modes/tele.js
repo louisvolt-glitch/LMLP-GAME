@@ -46,7 +46,7 @@ window.devenirEcranTele = function () {
 function tvDemarrer(code) {
     TV.code = code; TV.id = 'tv' + Math.random().toString(36).slice(2, 8);
     window.estTele = true;
-    try { localStorage.setItem('lmlp-tele', code); } catch (e) {}
+    try { localStorage.setItem('lmlp-tele', code); localStorage.setItem('lmlp-tele-dernier', code); } catch (e) {}
     const presence = window.ref(window.db, 'salons/' + code + '/teles/' + TV.id);
     window.set(presence, { t: Date.now() }).catch(() => {});
     try { window.onDisconnect(presence).remove(); } catch (e) {}
@@ -66,6 +66,8 @@ window.quitterEcranTele = function () {
     try { if (TV.reveilEcran) TV.reveilEcran.release(); } catch (e) {}
     window.estTele = false; TV.code = ''; TV.data = null; TV.cle = '';
     const r = document.getElementById('tele-root'); if (r) r.remove();
+    document.body.classList.remove('tv-direct');
+    if (TV_APPLI) tvAccueil(false);      // dans l'app Google TV, on revient à l'écran « code du salon »
 };
 window.tvPleinEcran = function () { const el = document.documentElement; if (!document.fullscreenElement) { if (el.requestFullscreen) el.requestFullscreen().catch(() => {}); } else if (document.exitFullscreen) document.exitFullscreen(); };
 function tvChargerQR() {
@@ -87,9 +89,16 @@ function tvCadre() {
     r.innerHTML = `<div class="tv-etoiles"></div>
         <div class="tv-barre"><div class="tv-logo">📺 <b>ÉCRAN TÉLÉ</b> · POSTE DE COMMANDEMENT</div>
             <div class="tv-barre-d"><span class="tv-code-mini">Code du salon : <b id="tv-code-mini"></b></span>
-            <button onclick="tvPleinEcran()" title="Plein écran">⛶</button><button onclick="quitterEcranTele()" title="Quitter l’écran télé">✕</button></div></div>
+            ${TV_APPLI ? '' : '<button onclick="tvPleinEcran()" title="Plein écran">⛶</button>'}<button onclick="quitterEcranTele()" title="Quitter l’écran télé">✕</button></div></div>
         <div id="tv-scene"></div>`;
+    tvZoom();
 }
+// Sur une télé, la page fait souvent ~960 px de large : on agrandit la mise en page à 1600 px puis on la réduit à l'écran
+function tvZoom() {
+    const z = String(Math.min(1, (window.innerWidth || 1600) / 1600));
+    document.querySelectorAll('#tele-root > .tv-barre, #tele-root > #tv-scene, #tele-root > .tv-accueil').forEach(el => { el.style.zoom = z; });
+}
+window.addEventListener('resize', tvZoom);
 function tvNettoyer() { const f = TV.cleanups; TV.cleanups = []; f.forEach(fn => { try { fn(); } catch (e) {} }); }
 function tvRendu() {
     const r = document.getElementById('tele-root'); if (!r) return;
@@ -448,6 +457,46 @@ TV_VUES.references = function (d) {
         `<div class="tv-recu${x.done ? ' ok' : ''}">${tvAvatar(d, p.name, 40)}<b>${tvEsc(p.name)}</b><span>🔎 ${x.found || 0}/${set.refs.length}</span><span>${'❤️'.repeat(Math.max(0, x.lives == null ? 3 : x.lives))}</span></div>`).join(''));
 };
 
+// =====================================================================
+//  APP GOOGLE TV : la page s'ouvre avec ?tele (ou dans l'app « LMLP-TV ») et va droit à l'écran télé
+// =====================================================================
+const TV_APPLI = (function () { try { return new URLSearchParams(location.search).has('tele') || /LMLP-TV/.test(navigator.userAgent); } catch (e) { return false; } })();
+function tvAccueil(auto) {
+    tvStyle();
+    let r = document.getElementById('tele-root');
+    if (!r) { r = document.createElement('div'); r.id = 'tele-root'; document.body.appendChild(r); }
+    let dernier = ''; try { dernier = localStorage.getItem('lmlp-tele-dernier') || ''; } catch (e) {}
+    r.className = '';
+    r.innerHTML = `<div class="tv-etoiles"></div><div class="tv-accueil">
+        <div class="tv-gros">📺</div><h1>Écran télé</h1><p>Entrez le code du salon affiché sur le téléphone de l’hôte.</p>
+        <form id="tv-acc-form" onsubmit="event.preventDefault();tvAccueilGo()">
+            <input id="tv-acc-code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="12" placeholder="CODE" value="${tvEsc(dernier)}">
+            <button type="submit" class="tv-btn" id="tv-acc-btn">Afficher le salon ▶</button>
+        </form><div id="tv-acc-msg"></div></div>`;
+    tvZoom();
+    const champ = document.getElementById('tv-acc-code');
+    setTimeout(() => { try { (auto && dernier ? document.getElementById('tv-acc-btn') : champ).focus(); } catch (e) {} }, 300);
+    if (auto && dernier) tvAccueilGo(true);
+}
+window.tvAccueilGo = function (silencieux) {
+    const champ = document.getElementById('tv-acc-code'), msg = document.getElementById('tv-acc-msg');
+    const code = (champ && champ.value || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (!code) { if (msg) msg.textContent = 'Entrez le code du salon.'; return; }
+    if (msg) msg.textContent = 'Connexion au salon ' + code + '…';
+    const essai = (n) => {
+        if (!window.get || !window.db) { if (n < 40) setTimeout(() => essai(n + 1), 250); else if (msg) msg.textContent = 'Connexion impossible. Vérifiez Internet.'; return; }
+        window.get(window.ref(window.db, 'salons/' + code)).then(snap => {
+            if (!snap.exists()) { if (msg) msg.textContent = silencieux ? 'Le dernier salon (' + code + ') est fermé : entrez le nouveau code.' : 'Salon ' + code + ' introuvable.'; if (champ) { champ.value = silencieux ? '' : champ.value; champ.focus(); } return; }
+            tvDemarrer(code);
+        }).catch(() => { if (msg) msg.textContent = 'Connexion impossible. Vérifiez Internet.'; });
+    };
+    essai(0);
+};
+if (TV_APPLI) {
+    const lancer = () => tvAccueil(true);
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', lancer); else lancer();
+}
+
 // ------------------------------- Lien d'invitation : ?salon=CODE -------------------------------
 (function () {
     try {
@@ -587,6 +636,14 @@ function tvStyle() {
     #tele-root .tv-cine canvas{width:min(30vw,400px);aspect-ratio:2/3;border-radius:14px;border:2px solid #334155;background:#000;flex:none}
     #tele-root .tv-cine-txt p{font-size:24px;line-height:1.5;color:#e2e8f0;min-height:6em}
     #tele-root .tv-cine-titre{margin-top:20px;font:900 46px system-ui,sans-serif;color:#fde68a;animation:tvEntre .6s ease both}
+    #tele-root .tv-accueil{position:relative;max-width:900px;margin:0 auto;padding:110px 30px;text-align:center}
+    #tele-root .tv-accueil h1{font:900 64px system-ui,sans-serif;margin:6px 0 10px;color:#a5f3fc}
+    #tele-root .tv-accueil p{font-size:24px;color:#94a3b8;margin-bottom:34px}
+    #tele-root .tv-accueil form{display:flex;flex-direction:column;align-items:center;gap:22px}
+    #tele-root #tv-acc-code{width:460px;padding:18px;border-radius:20px;border:3px solid #334155;background:#020617;color:#fde68a;text-align:center;font:900 64px ui-monospace,monospace;letter-spacing:.2em;text-transform:uppercase;outline:none}
+    #tele-root #tv-acc-code:focus,#tele-root .tv-accueil .tv-btn:focus{border-color:#22d3ee;box-shadow:0 0 0 6px rgba(34,211,238,.35)}
+    #tele-root .tv-accueil .tv-btn{font-size:28px;padding:16px 40px;border:3px solid transparent;outline:none}
+    #tele-root #tv-acc-msg{margin-top:24px;font-size:22px;color:#fbbf24;min-height:1.4em}
     @keyframes tvEntre{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
     @keyframes tvPulse{50%{opacity:.45}}
     @media (max-width:1000px){#tele-root .tv-salon,#tele-root .tv-deux{grid-template-columns:1fr}#tele-root .tv-jeu{zoom:1}}`;
