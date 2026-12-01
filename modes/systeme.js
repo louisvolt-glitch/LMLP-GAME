@@ -237,8 +237,10 @@ window.sfxNote = function(i, duree) {
     if (!sysSon.on) return;
     try { const c = sysCtx(); if (c) sysNote(c, SYS_GAMME[Math.abs(i | 0) % SYS_GAMME.length], 0, duree || 0.28, 'triangle', 0.16); } catch (e) {}
 };
+const SYS_SONS_PERSO = { clic: 1, erreur: 1 };      // petits sons de bouton : restent sur le téléphone même avec une télé
 const sysSfx = function(nom) {
     if (!sysSon.on || !SYS_SONS[nom]) return;
+    if (window.sonSurTele && !SYS_SONS_PERSO[nom]) return;      // une télé est branchée : c'est elle qui joue les sons du jeu
     try { const c = sysCtx(); if (c) SYS_SONS[nom](c); } catch (e) {}
 };
 if (SYS_NAVIGATEUR) window.sfx = sysSfx;
@@ -783,6 +785,7 @@ function systemeSurSalon(data, code, prevStatus) {
         if (data.selectedMode) sysCharger(data.selectedMode);      // les données du jeu choisi se chargent dès le salon
         sysNettoyage(data, code);
         sysGarderEcran();
+        if (typeof window.tvTelephone === 'function') window.tvTelephone(data);      // tele.js : sons et « Regardez la télé »
         soireeSuivre(data, code, prevStatus);
         sysBoutons();
         if (typeof mobRefresh === 'function') mobRefresh();      // version téléphone du salon (mobile.js)
