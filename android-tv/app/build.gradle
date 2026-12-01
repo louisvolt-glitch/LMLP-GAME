@@ -1,0 +1,46 @@
+plugins {
+    id 'com.android.application'
+}
+
+// Numéro de version : donné par GitHub à chaque compilation (1, 2, 3…), pour que la télé accepte la mise à jour
+def numero = Integer.parseInt((project.findProperty('versionCode') ?: '1').toString())
+
+android {
+    namespace 'com.lmlp.tele'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'com.lmlp.tele'
+        minSdk 23
+        targetSdk 35
+        versionCode numero
+        versionName "1.${numero}"
+    }
+
+    // Toujours la même signature : sans ça, la télé refuserait d'installer une nouvelle version par-dessus l'ancienne
+    signingConfigs {
+        stable {
+            storeFile file('lmlp-tv.keystore')
+            storePassword 'lmlptele'
+            keyAlias 'lmlp'
+            keyPassword 'lmlptele'
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.stable
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+
+    lint {
+        checkReleaseBuilds false
+        abortOnError false
+    }
+}
