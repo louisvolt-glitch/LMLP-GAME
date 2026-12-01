@@ -144,7 +144,7 @@ function tvSalon(d) {
     const qr = document.getElementById('tv-qr');
     if (qr && TV.qrUrl !== url + (window.qrcode ? '1' : '0')) { TV.qrUrl = url + (window.qrcode ? '1' : '0'); qr.innerHTML = tvQR(url); }
     const J = tvJoueurs(d);
-    tvHTML(document.getElementById('tv-equipage'), J.length ? J.map(p => `<div class="tv-membre${p.isReady ? ' pret' : ''}">${tvAvatar(d, p.name, 64)}<b>${tvEsc(p.name)}</b><span>${p.isHost ? '👑 Hôte' : p.isReady ? '✅ Prêt' : '⏳'}</span></div>`).join('')
+    tvHTML(document.getElementById('tv-equipage'), J.length ? J.map(p => `<div class="tv-membre${p.isReady ? ' pret' : ''}${p.absent ? ' veille' : ''}">${tvAvatar(d, p.name, 64)}<b>${tvEsc(p.name)}</b><span>${p.absent ? '💤 En veille' : p.isHost ? '👑 Hôte' : p.isReady ? '✅ Prêt' : '⏳'}</span></div>`).join('')
         : '<div class="tv-vide">En attente des premiers joueurs…</div>');
     const m = d.selectedMode, info = tvInfoMode(m), P = (typeof protocolData !== 'undefined' && protocolData[m]) || {};
     tvHTML(document.getElementById('tv-mode'), m ? `<div class="tv-carte-mode"><div class="tv-mode-i">${info.i}</div><div><div class="tv-sur">PROTOCOLE SÉLECTIONNÉ</div><h2>${tvEsc(info.n)}</h2><p>${tvEsc(info.d)}</p>
@@ -645,8 +645,9 @@ function tvStyle() {
     #tele-root #tv-acc-code:focus,#tele-root .tv-accueil .tv-btn:focus{border-color:#22d3ee;box-shadow:0 0 0 6px rgba(34,211,238,.35)}
     #tele-root .tv-accueil .tv-btn{font-size:28px;padding:16px 40px;border:3px solid transparent;outline:none}
     #tele-root #tv-acc-msg{margin-top:24px;font-size:22px;color:#fbbf24;min-height:1.4em}
+    #tele-root .tv-membre.veille{opacity:.45;filter:grayscale(.7)}
     @keyframes tvEntre{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
     @keyframes tvPulse{50%{opacity:.45}}
-    @media (max-width:1000px){#tele-root .tv-salon,#tele-root .tv-deux{grid-template-columns:1fr}#tele-root .tv-jeu{zoom:1}}`;
+    @media (max-width:700px){#tele-root .tv-salon,#tele-root .tv-deux{grid-template-columns:1fr}#tele-root .tv-jeu{zoom:1}}`;
     document.head.appendChild(st);
 }
