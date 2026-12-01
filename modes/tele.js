@@ -50,7 +50,7 @@ function tvDemarrer(code) {
     const presence = window.ref(window.db, 'salons/' + code + '/teles/' + TV.id);
     window.set(presence, { t: Date.now() }).catch(() => {});
     try { window.onDisconnect(presence).remove(); } catch (e) {}
-    tvStyle(); tvCadre();
+    tvStyle(); tvCadre(); document.body.classList.add('tv-pret');
     TV.arret = window.onValue(window.ref(window.db, 'salons/' + code), snap => { TV.data = snap.val(); tvRendu(); });
     TV.ticker = setInterval(tvTic, 250);
     // garder l'écran allumé
@@ -463,6 +463,7 @@ TV_VUES.references = function (d) {
 const TV_APPLI = (function () { try { return new URLSearchParams(location.search).has('tele') || /LMLP-TV/.test(navigator.userAgent); } catch (e) { return false; } })();
 function tvAccueil(auto) {
     tvStyle();
+    document.body.classList.add('tv-pret');
     let r = document.getElementById('tele-root');
     if (!r) { r = document.createElement('div'); r.id = 'tele-root'; document.body.appendChild(r); }
     let dernier = ''; try { dernier = localStorage.getItem('lmlp-tele-dernier') || ''; } catch (e) {}
