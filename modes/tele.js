@@ -74,7 +74,7 @@ window.quitterEcranTele = function () {
     try { if (TV.arret) TV.arret(); } catch (e) {}
     try { if (TV.arretCnx) TV.arretCnx(); } catch (e) {}
     clearInterval(TV.ticker); TV.ticker = null; clearTimeout(TV.coupeT); TV.coupe = false;
-    ['tv-ambiance', 'tv-pause', 'tv-ecovue', 'tv-bandeau', 'tv-confirme'].forEach(id => { const e = document.getElementById(id); if (e) e.remove(); });
+    ['tv-ambiance', 'tv-pause', 'tv-ecovue', 'tv-bandeau', 'tv-confirme', 'tv-neige', 'tv-equipe'].forEach(id => { const e = document.getElementById(id); if (e) e.remove(); });
     tvNettoyer();
     if (TV.code && TV.id) window.update(window.ref(window.db, 'salons/' + TV.code + '/teles'), { [TV.id]: null }).catch(() => {});
     try { localStorage.removeItem('lmlp-tele'); } catch (e) {}
@@ -193,7 +193,7 @@ function tvTableau(d, gains) {
 }
 function tvPodium(d, titre) {
     const L = tvJoueurs(d).sort((a, b) => (b.score || 0) - (a.score || 0));
-    const col = (p, k) => !p ? '<div></div>' : `<div class="tv-pod" style="animation-delay:${[.6, 1.1, .2][k]}s">${['🥈', '🥇', '🥉'][k]}${tvAvatar(d, p.name, [80, 104, 70][k])}<b>${tvEsc(p.name)}</b>
+    const col = (p, k) => !p ? '<div></div>' : `<div class="tv-pod" style="animation-delay:${[.6, 1.1, .2][k]}s">${['🥈', '🥇', '🥉'][k]}<span class="tv-av-pod">${tvAvatar(d, p.name, [80, 104, 70][k])}${TV_FETES ? '<span class="tv-bonnet"></span>' : ''}</span><b>${tvEsc(p.name)}</b>
         <div class="tv-pod-b" style="height:${[120, 170, 90][k]}px;background:linear-gradient(180deg,${['#94a3b8', '#22d3ee', '#b45309'][k]},rgba(15,23,42,.6))">${p.score || 0}</div></div>`;
     return `<div class="tv-centre"><div class="tv-sur">${tvEsc(titre || 'FIN DE LA PARTIE')}</div><h1>🏆 Classement final</h1>
         <div class="tv-podium">${[L[1], L[0], L[2]].map(col).join('')}</div>
@@ -528,6 +528,7 @@ if (TV_APPLI) {
 //  SONS SUR LA TÉLÉ : la télé est le haut-parleur de la soirée (les téléphones se taisent quand elle est branchée)
 // =====================================================================
 function tvSonUnique(cle, jouer) {
+    if (TV_FETES && jouer === 'victoire') jouer = tvCloches;      // 🔔 période des fêtes
     TV.sons = TV.sons || {};
     if (TV.sons[cle]) return; TV.sons[cle] = 1;
     if (Date.now() < (TV.sonDes || 0)) return;
@@ -550,7 +551,8 @@ function tvCompte(nom, v, sonPlus, sonMoins) {
 function tvSons(d) {
     const m = d.selectedMode, J = tvJoueurs(d), un = tvSonUnique;
     if (d.status !== 'IN_GAME') {
-        tvCompte('salon-joueurs', J.length, 'sonar');
+        if (TV_FETES) { TV.cpt = TV.cpt || {}; const av = TV.cpt['salon-joueurs']; TV.cpt['salon-joueurs'] = J.length; if (av != null && J.length > av && Date.now() >= (TV.sonDes || 0)) tvGrelot(); }
+        else tvCompte('salon-joueurs', J.length, 'sonar');
         un('salon-mode:' + m, 'carte');
         return;
     }
@@ -746,6 +748,9 @@ function tvAmbiance(d) {
     const secret = jeu && ((m === 'impostor' && d.impostorGame && d.impostorGame.status === 'VOTE')
         || (m === 'dictionnaire' && d.dicoGame && d.dicoGame.phase === 'VOTER'));
     a.classList.toggle('sombre', !!secret);
+    tvEquipes(d);
+    tvNeige(!document.body.classList.contains('tv-direct'));
+    tvVersionPeutVerifier(d);
     let p = document.getElementById('tv-pause');
     if (jeu && d.pause) {
         if (!p) { p = document.createElement('div'); p.id = 'tv-pause'; document.body.appendChild(p); }
@@ -778,6 +783,106 @@ function tvVeille(on) {
         <div class="ev-boite"><div class="tv-z"><div class="ev-logo">📺 POSTE DE COMMANDEMENT</div><div class="ev-sur">CODE DU SALON</div><div class="ev-code">${tvEsc(TV.code)}</div><div class="ev-aide">En attente de l’équipage…</div></div></div>`;
     document.body.appendChild(v); tvZoom();
     return false;
+}
+
+// =====================================================================
+//  🔄 MISE À JOUR AUTOMATIQUE : la télé vérifie si une nouvelle version a été publiée sur GitHub
+//  (seulement dans le salon d'attente, jamais pendant une partie) et se recharge toute seule.
+// =====================================================================
+const TV_MAJ_INTERVALLE = 3 * 60 * 1000;
+function tvFichiersSite() {
+    const L = new Set([location.pathname]);
+    document.querySelectorAll('script[src], link[rel="stylesheet"][href]').forEach(el => {
+        const u = el.getAttribute('src') || el.getAttribute('href');
+        if (u && !/^(https?:)?\/\//.test(u)) L.add(new URL(u, location.href).pathname);
+    });
+    if (typeof SYS_RESSOURCES !== 'undefined') Object.values(SYS_RESSOURCES).forEach(arr => arr.forEach(u => { if (!/^(https?:)?\/\//.test(u)) L.add(new URL(u, location.href).pathname); }));
+    return [...L];
+}
+function tvEmpreinte(chemin) {
+    return fetch(chemin, { method: 'HEAD', cache: 'no-store' }).then(r => r.ok ? (r.headers.get('etag') || r.headers.get('last-modified') || '') : '').catch(() => '');
+}
+function tvVersionPeutVerifier(d) {
+    if (!TV.code || TV.majEnCours) return;
+    if (d.status === 'IN_GAME' || document.body.classList.contains('tv-direct')) return;
+    const now = Date.now();
+    if (now - (TV.majVu || 0) < TV_MAJ_INTERVALLE) return;
+    TV.majVu = now;
+    const fichiers = tvFichiersSite();
+    Promise.all(fichiers.map(f => tvEmpreinte(f).then(e => [f, e]))).then(res => {
+        const neuf = {}; res.forEach(([f, e]) => { if (e) neuf[f] = e; });
+        const avant = TV.majEmpreintes; TV.majEmpreintes = neuf;
+        if (!avant) return;      // premier passage : on mémorise la version actuelle
+        const changes = Object.keys(neuf).filter(f => avant[f] && avant[f] !== neuf[f]);
+        if (!changes.length || !TV.data || TV.data.status === 'IN_GAME') return;
+        TV.majEnCours = true;
+        tvToast('🔄 Nouvelle version du jeu : mise à jour de la télé…');
+        // on remplace les anciens fichiers gardés en mémoire par les nouveaux, puis on recharge
+        Promise.all(changes.map(f => fetch(f, { cache: 'reload' }).catch(() => {}))).then(() => {
+            setTimeout(() => {
+                try { sessionStorage.setItem('tv-reprise', TV.code); localStorage.setItem('lmlp-tele-dernier', TV.code); } catch (e) {}
+                location.reload();
+            }, 1800);
+        });
+    });
+}
+// Après une mise à jour : la télé reprend toute seule le salon qu'elle affichait
+(function () {
+    let code = ''; try { code = sessionStorage.getItem('tv-reprise') || ''; sessionStorage.removeItem('tv-reprise'); } catch (e) {}
+    if (!code || TV_APPLI) return;      // l'app Google TV se reconnecte déjà au dernier salon
+    const essai = n => { if (window.get && window.db) tvDemarrer(code); else if (n < 60) setTimeout(() => essai(n + 1), 250); };
+    const go = () => essai(0);
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', go); else go();
+})();
+
+// =====================================================================
+//  🎄 PÉRIODE DES FÊTES (1er décembre → 6 janvier) : neige, cloches, bonnets sur le podium
+// =====================================================================
+const TV_FETES = (function () { const d = new Date(), m = d.getMonth(), j = d.getDate(); return m === 11 || (m === 0 && j <= 6); })();
+function tvNeige(on) {
+    let n = document.getElementById('tv-neige');
+    if (!TV_FETES || !on || !TV.code) { if (n) n.remove(); return; }
+    if (n) return;
+    n = document.createElement('div'); n.id = 'tv-neige';
+    let h = '';
+    for (let i = 0; i < 46; i++) {
+        const t = 3 + Math.random() * 6, dur = 9 + Math.random() * 12, del = -Math.random() * 20, x = Math.random() * 100, dx = (Math.random() * 10 - 5).toFixed(1);
+        h += `<i style="left:${x.toFixed(1)}%;width:${t.toFixed(1)}px;height:${t.toFixed(1)}px;opacity:${(.35 + Math.random() * .5).toFixed(2)};animation-duration:${dur.toFixed(1)}s;animation-delay:${del.toFixed(1)}s;--dx:${dx}vw"></i>`;
+    }
+    n.innerHTML = h; document.body.appendChild(n);
+}
+// Grelots : petit tintement quand quelqu'un rejoint le salon
+function tvGrelot() {
+    if (typeof sysCtx !== 'function' || (typeof sysSon !== 'undefined' && !sysSon.on)) return;
+    const c = sysCtx(); if (!c) return;
+    [0, .07, .14].forEach((t, i) => { sysNote(c, 2093 + i * 180, t, .35, 'sine', .07); sysNote(c, 4186 + i * 360, t, .2, 'sine', .025); });
+}
+// Cloches de victoire : début de « Jingle Bells » (domaine public, 1857)
+function tvCloches() {
+    if (typeof sysCtx !== 'function' || (typeof sysSon !== 'undefined' && !sysSon.on)) return;
+    const c = sysCtx(); if (!c) return;
+    const E = 659, G = 784, C = 523, D = 587, notes = [[E, 0, .2], [E, .22, .2], [E, .44, .4], [E, .9, .2], [E, 1.12, .2], [E, 1.34, .4], [E, 1.8, .2], [G, 2.02, .2], [C, 2.24, .3], [D, 2.56, .14], [E, 2.74, .7]];
+    notes.forEach(([f, t, d]) => { sysNote(c, f, t, d + .25, 'sine', .14); sysNote(c, f * 2, t, d, 'triangle', .04); sysNote(c, f * 3, t, .12, 'sine', .03); });
+}
+
+// =====================================================================
+//  🔴🔵 ÉQUIPES EN COULEUR (Noms de code) : toute la télé prend la couleur de l'équipe qui joue
+// =====================================================================
+function tvEquipes(d) {
+    const a = document.getElementById('tv-ambiance'); if (!a) return;
+    let eq = '';
+    let texte = '';
+    if (d.status === 'IN_GAME' && d.selectedMode === 'codenames' && d.codenamesGame) {
+        const g = d.codenamesGame;
+        if (g.status === 'PLAYING') { eq = g.currentTurn === 'blue' ? 'bleu' : 'rouge'; texte = eq === 'bleu' ? '🔵 Au tour de la Flotte Azur' : '🔴 Au tour de la Flotte Écarlate'; }
+        else if (g.status === 'RED_WIN' || g.status === 'BLUE_WIN') { eq = g.status === 'BLUE_WIN' ? 'bleu' : 'rouge'; texte = eq === 'bleu' ? '🏆 Victoire de la Flotte Azur !' : '🏆 Victoire de la Flotte Écarlate !'; }
+    }
+    a.classList.toggle('eq-rouge', eq === 'rouge'); a.classList.toggle('eq-bleu', eq === 'bleu');
+    let b = document.getElementById('tv-equipe');
+    if (!eq) { if (b) b.remove(); return; }
+    if (!b) { b = document.createElement('div'); b.id = 'tv-equipe'; b.innerHTML = '<span class="tv-z"></span>'; document.body.appendChild(b); tvZoom(); }
+    b.className = eq;
+    if (b.firstChild.textContent !== texte) { b.firstChild.textContent = texte; if (TV.eqVu && TV.eqVu !== texte && typeof window.sfx === 'function') window.sfx('tour'); TV.eqVu = texte; }
 }
 
 // ------------------------------- Lien d'invitation : ?salon=CODE -------------------------------
@@ -965,6 +1070,17 @@ function tvStyle() {
     #tv-ecovue .ev-aide{font-size:16px;color:#475569}
     @keyframes evX{from{left:2vw}to{left:calc(98vw - 300px)}}
     @keyframes evY{from{top:3vh}to{top:calc(97vh - 140px)}}
+    #tv-neige{position:fixed;inset:0;pointer-events:none;z-index:10054;overflow:hidden}
+    #tv-neige i{position:absolute;top:-12px;border-radius:50%;background:#fff;box-shadow:0 0 6px rgba(255,255,255,.8);animation:tvNeige linear infinite}
+    @keyframes tvNeige{to{transform:translate(var(--dx,0),105vh)}}
+    .tv-av-pod{position:relative;display:inline-block}
+    .tv-bonnet{position:absolute;left:50%;top:-38%;width:78%;height:62%;transform:translateX(-38%) rotate(14deg);pointer-events:none;background:no-repeat center/contain url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 80'%3E%3Cpath d='M12 66 C20 30 45 8 72 10 C84 11 92 20 90 34 C80 26 70 30 66 40 L84 66 Z' fill='%23dc2626'/%3E%3Crect x='6' y='60' width='84' height='16' rx='8' fill='%23f8fafc'/%3E%3Ccircle cx='90' cy='36' r='9' fill='%23f8fafc'/%3E%3C/svg%3E")}
+    #tv-ambiance.eq-rouge{box-shadow:inset 0 0 0 6px rgba(239,68,68,.85),inset 0 0 140px rgba(239,68,68,.35);transition:box-shadow .8s}
+    #tv-ambiance.eq-bleu{box-shadow:inset 0 0 0 6px rgba(59,130,246,.9),inset 0 0 140px rgba(59,130,246,.35);transition:box-shadow .8s}
+    #tv-equipe{position:fixed;top:14px;left:0;right:0;display:flex;justify-content:center;z-index:10057;pointer-events:none}
+    #tv-equipe>span{padding:10px 30px;border-radius:99px;font:900 26px system-ui,sans-serif;color:#fff;letter-spacing:.03em;animation:tvEntre .5s ease both}
+    #tv-equipe.rouge>span{background:rgba(185,28,28,.92);box-shadow:0 0 30px rgba(239,68,68,.6)}
+    #tv-equipe.bleu>span{background:rgba(29,78,216,.92);box-shadow:0 0 30px rgba(59,130,246,.6)}
     @keyframes tvEntre{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
     @keyframes tvPulse{50%{opacity:.45}}
     @media (max-width:700px){#tele-root .tv-salon,#tele-root .tv-deux{grid-template-columns:1fr}#tele-root .tv-jeu{zoom:1}}`;
