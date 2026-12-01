@@ -332,18 +332,28 @@
 
       window.creerSalonFirebase = function(codeSalon, donneesHote) {
         set(ref(db, 'salons/' + codeSalon), donneesHote)
-          .then(() => console.log("Salon créé avec succès sur Firebase !"))
+          .then(() => { console.log("Salon créé avec succès sur Firebase !"); if (typeof window.sysPurgerSalons === 'function') setTimeout(() => window.sysPurgerSalons(codeSalon), 5000); })
           .catch((error) => console.error("Erreur de création :", error));
       };
 
 window.rejoindreSalonFirebase = function(codeSalon, callbackMiseAJour) {
         const salonRef = ref(db, 'salons/' + codeSalon);
 
-        // --- 🔌 PRÉSENCE : si ce joueur ferme la page / perd la connexion, il est retiré du salon ---
+        // --- 🔌 PRÉSENCE : si ce joueur perd la connexion (téléphone en veille, réseau coupé), il RESTE dans le salon,
+        //     marqué « en veille » (absent = heure de la coupure). Il reprend sa place dès que son téléphone se rallume.
         const armDisconnect = () => {
             if (!window.myPlayerKey) return;
-            onDisconnect(ref(db, 'salons/' + codeSalon + '/players/' + window.myPlayerKey)).remove();
+            const moi = ref(db, 'salons/' + codeSalon + '/players/' + window.myPlayerKey);
+            onDisconnect(moi).update({ absent: { '.sv': 'timestamp' } });
+            get(ref(db, 'salons/' + codeSalon + '/players/' + window.myPlayerKey + '/name'))
+                .then(s => { if (s.exists()) return update(moi, { absent: null }); }).catch(() => {});
         };
+        window._rearmerPresence = () => { if (window._joinedRoom === codeSalon) armDisconnect(); };
+        if (!window._ecouteConnexion) {
+            window._ecouteConnexion = true;
+            // à chaque reconnexion (réveil du téléphone), on réarme la présence et on efface « en veille »
+            onValue(ref(db, '.info/connected'), s => { if (s.val() === true && window._rearmerPresence) window._rearmerPresence(); });
+        }
         window._joinedRoom = codeSalon;
         window._lastMyPlayer = null;
         armDisconnect();
@@ -378,7 +388,7 @@ window.rejoindreSalonFirebase = function(codeSalon, callbackMiseAJour) {
                 }
 
                                 window._computedHost = null;
-                const humansNow = Object.values(data.players || {}).filter(p => p && !p.isBot && p.name);
+                const humansNow = Object.values(data.players || {}).filter(p => p && !p.isBot && p.name && !p.absent);      // un hôte en veille passe la main
                 if (humansNow.length > 0 && window.myPlayerKey) {
                     const hostNames = humansNow.filter(p => p.isHost).map(p => p.name).sort();
                     const wantedHost = hostNames.length > 0 ? hostNames[0] : humansNow.map(p => p.name).sort()[0];
@@ -1873,6 +1883,7 @@ function updatePlayerProfile() {
             if (window.set && window.ref && window.db) {
                 set(ref(db, 'salons/' + roomCode), hostData).then(() => {
                     showScreen('screen-lobby');
+                    if (typeof window.sysPurgerSalons === 'function') setTimeout(() => window.sysPurgerSalons(roomCode), 5000);      // efface les vieux salons abandonnés
                     setupLobbyViewForUser();
                     window.rejoindreSalonFirebase(roomCode);
                     if (typeof systemeApresConnexion === 'function') systemeApresConnexion();
@@ -2273,7 +2284,7 @@ function launchGame() {
             // 1. Vérification : Tous les joueurs sont-ils prêts ?
             if (state.players) {
                 const playersArr = Array.isArray(state.players) ? state.players : Object.values(state.players);
-                const allReady = playersArr.every(p => p.isReady || p.isBot); // On ignore les bots éventuels
+                const allReady = playersArr.every(p => p.isReady || p.isBot || p.absent); // On ignore les bots et les téléphones en veille
                 
                 if (!allReady && !window._revanche) {
                     showToast("⚠️ Action refusée : Tous les opérateurs doivent être PRÊTS.");
