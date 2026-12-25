@@ -1,46 +1,15 @@
 // --- TRANSMISSION CODÉE (Petit Bac, habillage spatial) ---
 let currentBacLetter = 'A';
-let bacCategories = [
-    		// --- Classiques ---
-    		"Pays / Ville", "Prénom", "Animal", "Fruit / Légume", "Métier", "Objet",
-    		"Couleur", "Plante / Fleur", "Vêtement", "Partie du corps", "Nourriture / Boisson",
-    		"Sport", "Marque", "Film", "Série TV", "Chanteur / Groupe",
-    		"Livre / Auteur", "Jeu vidéo", "Monument", "Matière",
-    
-    		// --- Pop Culture & Divertissement ---
-    		"Personnage de fiction", "Super-héros / Super-vilain", "Dessin animé", "Jeu de société",
-    		"Instrument de musique", "Style musical", "Chanson connue", "Jeu d'arcade / Rétrogaming",
-    		"Créature fantastique / Monstre", "Pokémon", "Arme médiévale / Fantastique", "Objet magique",
-    		"Super-pouvoir", "Plateforme de streaming", "Réseau social", "Hashtag / Tendance web",
-    		"Application mobile", "Émission de télévision", "Youtubeur / Streamer", "Studio de jeux vidéo",
-
-    		// --- Géographie & Lieux ---
-    		"Capitale", "Fleuve / Rivière", "Montagne / Chaîne de montagnes", "Océan / Mer",
-    		"Île / Archipel", "Désert", "Monument historique", "Merveille du monde",
-    		"Région / Province", "Continent", "Nom de rue / Avenue", "Type de bâtiment",
-    		"Lieu de vacances", "Parc d'attractions", "Aéroport international", "Stade de sport",
-    		"Pont célèbre", "Château / Palais", "Musée", "Forêt / Jungle",
-
-    		// --- Cuisine & Gastronomie ---
-    		"Plat cuisiné", "Fromage", "Dessert / Pâtisserie", "Épice / Condiment",
-    		"Boisson alcoolisée", "Cocktail", "Ustensile de cuisine", "Fast-food / Restauration rapide",
-    		"Recette de pizza", "Confiserie / Bonbon", "Type de pain", "Céréale / Graine",
-    		"Légumineuse", "Fruit de mer / Poisson", "Mode de cuisson", "Marque de chocolat",
-
-    		// --- Nature, Science & Quotidien ---
-    		"Oiseau", "Mammifère marin", "Insecte / Arachnide", "Race de chien",
-    		"Race de chat", "Reptile / Amphibien", "Arbre", "Phénomène météorologique",
-    		"Élément chimique", "Planète / Corps céleste", "Constellation", "Outil de bricolage",
-    		"Meuble de maison", "Appareil électroménager", "Véhicule", "Marque de voiture",
-    		"Pièce d'une maison", "Fourniture scolaire", "Moyen de transport en commun", "Type de tissu / Matière vestimentaire",
-
-    		// --- Adjectifs, Verbes & Divers ---
-    		"Adjectif qualificatif", "Verbe d'action", "Métier difficile", "Chose qu'on trouve dans une cuisine",
-    		"Chose qu'on trouve dans un garage", "Chose qu'on achète en pharmacie", "Chose rouge",
-    		"Chose invisible", "Chose qui fait peur", "Chose qui fait du bruit", "Chose qu'on jette à la poubelle",
-    		"Chose qu'on garde secret", "Chose qu'on emporte sur une île déserte", "Cadeau d'anniversaire idéal",
-    		"Excuse pour arriver en retard", "Mot de 4 lettres maximum", "Mot de plus de 10 lettres"
-	];
+// Catégories regroupées par thème : l'hôte choisit les thèmes (ou les catégories une par une) dans les options
+const BAC_GROUPES = [
+    { id: "classiques", nom: "📋 Classiques", cats: ["Pays / Ville", "Prénom", "Animal", "Fruit / Légume", "Métier", "Objet", "Couleur", "Plante / Fleur", "Vêtement", "Partie du corps", "Nourriture / Boisson", "Sport", "Marque", "Film", "Série TV", "Chanteur / Groupe", "Livre / Auteur", "Jeu vidéo", "Monument", "Matière"] },
+    { id: "pop", nom: "🎬 Pop culture", cats: ["Personnage de fiction", "Super-héros / Super-vilain", "Dessin animé", "Jeu de société", "Instrument de musique", "Style musical", "Chanson connue", "Jeu d'arcade / Rétrogaming", "Créature fantastique / Monstre", "Pokémon", "Arme médiévale / Fantastique", "Objet magique", "Super-pouvoir", "Plateforme de streaming", "Réseau social", "Hashtag / Tendance web", "Application mobile", "Émission de télévision", "Youtubeur / Streamer", "Studio de jeux vidéo"] },
+    { id: "geo", nom: "🌍 Géographie et lieux", cats: ["Capitale", "Fleuve / Rivière", "Montagne / Chaîne de montagnes", "Océan / Mer", "Île / Archipel", "Désert", "Monument historique", "Merveille du monde", "Région / Province", "Continent", "Nom de rue / Avenue", "Type de bâtiment", "Lieu de vacances", "Parc d'attractions", "Aéroport international", "Stade de sport", "Pont célèbre", "Château / Palais", "Musée", "Forêt / Jungle"] },
+    { id: "cuisine", nom: "🍽️ Cuisine", cats: ["Plat cuisiné", "Fromage", "Dessert / Pâtisserie", "Épice / Condiment", "Boisson alcoolisée", "Cocktail", "Ustensile de cuisine", "Fast-food / Restauration rapide", "Recette de pizza", "Confiserie / Bonbon", "Type de pain", "Céréale / Graine", "Légumineuse", "Fruit de mer / Poisson", "Mode de cuisson", "Marque de chocolat"] },
+    { id: "nature", nom: "🔬 Nature, science et quotidien", cats: ["Oiseau", "Mammifère marin", "Insecte / Arachnide", "Race de chien", "Race de chat", "Reptile / Amphibien", "Arbre", "Phénomène météorologique", "Élément chimique", "Planète / Corps céleste", "Constellation", "Outil de bricolage", "Meuble de maison", "Appareil électroménager", "Véhicule", "Marque de voiture", "Pièce d'une maison", "Fourniture scolaire", "Moyen de transport en commun", "Type de tissu / Matière vestimentaire"] },
+    { id: "divers", nom: "🎲 Mots et défis amusants", cats: ["Adjectif qualificatif", "Verbe d'action", "Métier difficile", "Chose qu'on trouve dans une cuisine", "Chose qu'on trouve dans un garage", "Chose qu'on achète en pharmacie", "Chose rouge", "Chose invisible", "Chose qui fait peur", "Chose qui fait du bruit", "Chose qu'on jette à la poubelle", "Chose qu'on garde secret", "Chose qu'on emporte sur une île déserte", "Cadeau d'anniversaire idéal", "Excuse pour arriver en retard", "Mot de 4 lettres maximum", "Mot de plus de 10 lettres"] },
+];
+let bacCategories = BAC_GROUPES.reduce((a, g) => a.concat(g.cats), []);
 // Catégories spatiales : chaque manche en contient au moins une
 const bacCategoriesEspace = [
     "Planète / Étoile / Lune", "Objet à emporter dans une fusée", "Nom d'extraterrestre", "Nom de vaisseau spatial",
@@ -82,17 +51,81 @@ function bacHumanNames(data) {
     return Object.values(data.players || {}).filter(p => p && p.name && !p.isBot).map(p => p.name).sort();
 }
 
+// =====================================================================
+//  CHOIX DES CATÉGORIES PAR L'HÔTE : thèmes à cocher, catégories une par une, et ses propres catégories
+//  (mémorisé sur l'appareil de l'hôte, envoyé au salon dans settings/bacChoix)
+// =====================================================================
+const BAC_ESPACE = { id: 'espace', nom: '🚀 Espace (une par manche)', cats: bacCategoriesEspace };
+function bacChoixLire() {
+    let c = null; try { c = JSON.parse(localStorage.getItem('lmlp-bac-choix') || 'null'); } catch (e) {}
+    c = c || {};
+    return { groupes: Array.isArray(c.groupes) ? c.groupes : BAC_GROUPES.map(g => g.id).concat(['espace']), exclues: Array.isArray(c.exclues) ? c.exclues : [], perso: typeof c.perso === 'string' ? c.perso : '' };
+}
+function bacChoixPerso(c) { return String(c.perso || '').split(/\n|,|;/).map(x => x.trim()).filter(Boolean).slice(0, 60); }
+// Catégories possibles selon le choix (sans l'espace, traité à part)
+function bacChoixPool(c) {
+    const pool = [];
+    BAC_GROUPES.forEach(g => { if (c.groupes.indexOf(g.id) >= 0) g.cats.forEach(x => { if (c.exclues.indexOf(x) < 0) pool.push(x); }); });
+    bacChoixPerso(c).forEach(x => { if (pool.indexOf(x) < 0) pool.push(x); });
+    return pool;
+}
+function bacChoixEspace(c) { return c.groupes.indexOf('espace') >= 0 ? bacCategoriesEspace.filter(x => c.exclues.indexOf(x) < 0) : []; }
+window.bacChoixActuel = function () { return bacChoixLire(); };
+window.bacChoixListe = function (c) { return bacChoixPool(c).concat(bacChoixEspace(c)); };
+window.bacChoixResume = function (c) {
+    c = c || bacChoixLire();
+    return { nb: bacChoixPool(c).length + bacChoixEspace(c).length, perso: bacChoixPerso(c).length };
+};
+function bacChoixEcrire(c) {
+    try { localStorage.setItem('lmlp-bac-choix', JSON.stringify(c)); } catch (e) {}
+    bacConstruireChoix();
+    if (typeof updateHostSettings === 'function') updateHostSettings();
+}
+window.bacBasculerGroupe = function (id) { const c = bacChoixLire(); const k = c.groupes.indexOf(id); if (k >= 0) c.groupes.splice(k, 1); else c.groupes.push(id); bacChoixEcrire(c); };
+window.bacBasculerCat = function (el) {
+    const c = bacChoixLire(), nom = el.dataset.cat, g = el.dataset.g;
+    if (el.checked) { c.exclues = c.exclues.filter(x => x !== nom); if (c.groupes.indexOf(g) < 0) { c.groupes.push(g); const grp = g === 'espace' ? BAC_ESPACE : BAC_GROUPES.find(x => x.id === g); if (grp) grp.cats.forEach(x => { if (x !== nom && c.exclues.indexOf(x) < 0) c.exclues.push(x); }); } }
+    else if (c.exclues.indexOf(nom) < 0) c.exclues.push(nom);
+    bacChoixEcrire(c);
+};
+window.bacToutCocher = function (tout) { bacChoixEcrire({ groupes: tout ? BAC_GROUPES.map(g => g.id).concat(['espace']) : [], exclues: [], perso: bacChoixLire().perso }); };
+window.bacPersoChange = function (el) { const c = bacChoixLire(); c.perso = el.value; try { localStorage.setItem('lmlp-bac-choix', JSON.stringify(c)); } catch (e) {} const n = document.getElementById('bac-choix-nb'); if (n) n.textContent = window.bacChoixResume(c).nb; clearTimeout(window.bacPersoT); window.bacPersoT = setTimeout(() => { if (typeof updateHostSettings === 'function') updateHostSettings(); }, 600); };
+function bacConstruireChoix() {
+    const box = document.getElementById('bac-cats-choix'); if (!box) return;
+    const c = bacChoixLire(), tous = BAC_GROUPES.concat([BAC_ESPACE]), ouvert = !!(box.querySelector('details') && box.querySelector('details').open);
+    const esc = t => String(t).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+    const st = 'font-size:11px;color:#cbd5e1';
+    box.innerHTML = `<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:4px"><span style="${st}">Catégories possibles : <b id="bac-choix-nb" style="color:#67e8f9">${window.bacChoixResume(c).nb}</b></span>
+            <span style="display:flex;gap:4px"><button type="button" onclick="bacToutCocher(true)" style="padding:1px 7px;border:1px solid rgba(34,211,238,.45);color:#67e8f9;background:transparent;font-size:10px;border-radius:4px;cursor:pointer">Tout</button><button type="button" onclick="bacToutCocher(false)" style="padding:1px 7px;border:1px solid #475569;color:#94a3b8;background:transparent;font-size:10px;border-radius:4px;cursor:pointer">Aucun</button></span></div>
+        <div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:4px">${tous.map(g => { const on = c.groupes.indexOf(g.id) >= 0, nb = g.cats.filter(x => c.exclues.indexOf(x) < 0).length;
+            return `<label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;padding:2px 7px;border-radius:5px;border:1px solid ${on ? 'rgba(34,211,238,.7)' : '#334155'};background:${on ? 'rgba(8,51,68,.55)' : 'transparent'};color:${on ? '#a5f3fc' : '#64748b'};font-size:10px"><input type="checkbox" style="accent-color:#22d3ee;margin:0" ${on ? 'checked' : ''} onchange="bacBasculerGroupe('${g.id}')">${esc(g.nom)} <span style="opacity:.6">${on ? nb : g.cats.length}</span></label>`; }).join('')}</div>
+        <details style="margin-top:4px" ${ouvert ? 'open' : ''}><summary style="cursor:pointer;font-size:10px;color:#22d3ee">✏️ Choisir les catégories une par une</summary>
+            <div style="max-height:10rem;overflow-y:auto;margin-top:4px;padding-right:4px">${tous.map(g => `<div><div style="font-size:10px;color:#94a3b8;margin-top:5px">${esc(g.nom)}</div>${g.cats.map(x => `<label style="display:flex;align-items:center;gap:4px;font-size:10px;color:#cbd5e1;cursor:pointer;line-height:1.5"><input type="checkbox" style="accent-color:#22d3ee;margin:0" data-cat="${esc(x)}" data-g="${g.id}" ${c.groupes.indexOf(g.id) >= 0 && c.exclues.indexOf(x) < 0 ? 'checked' : ''} onchange="bacBasculerCat(this)">${esc(x)}</label>`).join('')}</div>`).join('')}</div></details>
+        <div style="margin-top:4px"><span style="${st}">Mes catégories (une par ligne) :</span>
+            <textarea id="setting-bac-perso" rows="2" oninput="bacPersoChange(this)" placeholder="Ex. : Chose qu'on trouve au chalet" style="width:100%;box-sizing:border-box;background:rgba(0,0,0,.5);border:1px solid rgba(34,211,238,.4);color:#67e8f9;padding:4px 8px;font-size:12px;margin-top:2px;resize:vertical">${esc(c.perso)}</textarea></div>`;
+}
+window.bacConstruireChoix = bacConstruireChoix;
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bacConstruireChoix); else bacConstruireChoix();
+
 // Tirage de toutes les manches : une lettre différente et des catégories différentes par manche
-window.prepareBacGame = function(rounds, perRound) {
+window.prepareBacGame = function(rounds, perRound, choix) {
+    const c = choix || bacChoixLire();
     const letters = [..."ABCDEFGHIJKLMNOPRSTUV"].sort(() => Math.random() - 0.5);
-    const pool = [...bacCategories].sort(() => Math.random() - 0.5);
-    const espace = [...bacCategoriesEspace].sort(() => Math.random() - 0.5);
+    let base = bacChoixPool(c);
+    const espace = bacChoixEspace(c).sort(() => Math.random() - 0.5);
+    if (!base.length && !espace.length) base = [...bacCategories];      // rien de coché : toutes les catégories
+    const pool = base.sort(() => Math.random() - 0.5);
     const out = [];
+    let k = 0;
     for (let r = 0; r < rounds; r++) {
-        const cats = [];
-        for (let i = 0; i < perRound; i++) cats.push(pool[(r * perRound + i) % pool.length]);
-        // une catégorie spatiale par manche, à une place au hasard
-        if (perRound >= 2) cats[Math.floor(Math.random() * cats.length)] = espace[r % espace.length];
+        const n = Math.min(perRound, pool.length + (espace.length ? 1 : 0)) || 1, cats = [];
+        // une catégorie spatiale par manche (si le thème Espace est coché), à une place au hasard
+        const avecEspace = espace.length && (n >= 2 || !pool.length);
+        while (cats.length < n - (avecEspace ? 1 : 0) && pool.length) {
+            const x = pool[k++ % pool.length];
+            if (cats.indexOf(x) < 0) cats.push(x); else if (cats.length >= pool.length) break;
+        }
+        if (avecEspace) cats.splice(Math.floor(Math.random() * (cats.length + 1)), 0, espace[r % espace.length]);
         out.push({ letter: letters[r % letters.length], categories: cats });
     }
     return out;
@@ -119,7 +152,7 @@ window.startPetitsBacGame = function() {
             currentRound: 1,
             maxRounds: rounds,
             timer: timer,
-            rounds: window.prepareBacGame(rounds, perRound),
+            rounds: window.prepareBacGame(rounds, perRound, bacChoixLire()),
             startedAt: Date.now(),
             roundStart: Date.now()
         }

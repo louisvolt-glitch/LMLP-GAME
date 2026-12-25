@@ -206,7 +206,7 @@ function tvReglages(d, m) {
     }
     else if (m === 'geoguessr') R.push((S.geoRounds || 5) + ' capsules');
     else if (m === 'cine') R.push((S.cineRounds || 5) + ' bobines');
-    else if (m === 'petitsbac') { R.push((S.bacRounds || 3) + ' signaux'); R.push((S.bacCategories || 5) + ' catégories'); }
+    else if (m === 'petitsbac') { R.push((S.bacRounds || 3) + ' signaux'); R.push((S.bacCategories || 5) + ' catégories par signal'); let c = null; try { c = S.bacChoix ? JSON.parse(S.bacChoix) : null; } catch (e) {} if (c && typeof window.bacChoixResume === 'function') { const r = window.bacChoixResume(c); R.push('📂 ' + r.nb + ' catégories possibles' + (r.perso ? ' (dont ' + r.perso + ' de l’hôte)' : '')); } }
     else if (m === 'impostor') { R.push((S.impostorRounds || 2) + ' tours d’indices'); if (S.impostorMode === 'incognito') R.push('🕶️ Incognito : personne ne sait qui est l’Infiltré'); }
     else if (m === 'anomaly') { R.push((S.anomalyStages || 8) + ' sorties'); R.push(tvOpt('setting-anomaly-theme', S.anomalyTheme)); }
     else if (MANCHES[m]) R.push((S.manchesRounds || 6) + ' manches');

@@ -1214,6 +1214,8 @@ window.rejoindreSalonFirebase = function(codeSalon, callbackMiseAJour) {
     				<span class="text-slate-300 text-[11px]">Catégories par manche (3-8) :</span>
     				<input type="number" id="setting-petitsbac-categories" min="3" max="8" value="5" oninput="updateHostSettings()" class="w-full bg-black/50 border border-cyan-500/40 text-cyan-300 px-2 py-1 text-xs mt-0.5">
 		    </div>
+		    <!-- Choix des catégories (rempli par modes/petitbac.js) -->
+		    <div id="bac-cats-choix"></div>
                 </div>
 
                 <!-- Options des modes à manches (Calcul de trajectoire, Liaison psychique, Marché noir de la station, Simulateur de pilotage, Code d’accès du sas) -->
@@ -1349,7 +1351,7 @@ window.rejoindreSalonFirebase = function(codeSalon, callbackMiseAJour) {
                         <div>
                             <span class="text-slate-300 text-[11px]">Thème des mots :</span>
                             <select id="setting-dessin-theme" onchange="updateHostSettings()" class="w-full bg-black/50 border border-cyan-500/40 text-cyan-300 px-2 py-1 text-xs mt-0.5">
-                                <option value="mixte" selected>🎲 Mixte</option><option value="espace">🚀 Espace</option><option value="quotidien">🏠 Vie quotidienne</option><option value="animaux">🐙 Animaux et nature</option><option value="nourriture">🍕 Nourriture</option><option value="actions">🏃 Actions</option>
+                                <option value="mixte" selected>🎲 Mixte</option><option value="espace">🚀 Espace</option><option value="quotidien">🏠 Vie quotidienne</option><option value="animaux">🐙 Animaux et nature</option><option value="nourriture">🍕 Nourriture</option><option value="actions">🏃 Actions</option><option value="sports">🏅 Sports et loisirs</option><option value="personnages">🧙 Personnages et métiers</option><option value="lieux">🗺️ Lieux et monuments</option><option value="fetes">🎉 Fêtes</option><option value="quebec">⚜️ Québec</option>
                             </select>
                         </div>
                     </div>
@@ -2085,8 +2087,14 @@ if (mode === 'codenames') {
     		displayEl.innerText = `${timer}s/manche | ${s.cineRounds || 5} manches`;
     		if (catDisplayEl) { catDisplayEl.innerHTML = ''; catDisplayEl.classList.add('hidden'); }
 	    } else if (mode === 'petitsbac') {
-    		displayEl.innerText = `${timer}s/manche | ${s.bacRounds || 3} manches | ${s.bacCategories || 5} catégories`;
-    		if (catDisplayEl) { catDisplayEl.innerHTML = ''; catDisplayEl.classList.add('hidden'); }
+    		let bacC = null; try { bacC = s.bacChoix ? JSON.parse(s.bacChoix) : null; } catch (e) {}
+    		const bacR = bacC && typeof window.bacChoixResume === 'function' ? window.bacChoixResume(bacC) : null;
+    		displayEl.innerText = `${timer}s/manche | ${s.bacRounds || 3} manches | ${s.bacCategories || 5} catégories${bacR ? ' | ' + bacR.nb + ' possibles' : ''}`;
+    		if (catDisplayEl) {
+    			const liste = bacC && typeof window.bacChoixListe === 'function' ? window.bacChoixListe(bacC) : [];
+    			if (liste.length) { catDisplayEl.innerHTML = '<div class="text-slate-400 mb-1">Catégories possibles :</div>' + liste.map(x => '<span class="inline-block mr-1 mb-1 px-1.5 py-0.5 border border-cyan-500/30 rounded">' + escapeChatHTML(x) + '</span>').join(''); catDisplayEl.classList.remove('hidden'); }
+    			else { catDisplayEl.innerHTML = ''; catDisplayEl.classList.add('hidden'); }
+    		}
 	    } else if (mode === 'anomaly') {
     		const themeNames = { metro: 'Métro', hopital: 'Hôpital', hotel: 'Hôtel' };
     		displayEl.innerText = `${Math.floor(timer / 60)}:${String(timer % 60).padStart(2, '0')} | ${s.anomalyStages || 8} sorties | ${themeNames[s.anomalyTheme] || 'Métro'}`;
@@ -2508,6 +2516,7 @@ function showScreen(id) {
 
 		const bacRounds = document.getElementById('setting-petitsbac-rounds')?.value || 3;
 		const bacCategories = document.getElementById('setting-petitsbac-categories')?.value || 5;
+		const bacChoix = typeof window.bacChoixActuel === 'function' ? JSON.stringify(window.bacChoixActuel()) : '';
 
 		const impostorRounds = document.getElementById('setting-impostor-rounds')?.value || 2;
 		const impostorMode = document.getElementById('setting-impostor-mode')?.value || 'classique';
@@ -2544,6 +2553,7 @@ function showScreen(id) {
 			cineRounds: cineRounds,
 			bacRounds: bacRounds,
 			bacCategories: bacCategories,
+			bacChoix: bacChoix,
 			impostorRounds: impostorRounds,
 			impostorMode: impostorMode,
 			anomalyStages: anomalyStages,
