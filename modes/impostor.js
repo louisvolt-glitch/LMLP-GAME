@@ -52,7 +52,15 @@ window.startImpostorGame = function() {
         return;
     }
 
-    const pair = IMPOSTOR_PAIRS[Math.floor(Math.random() * IMPOSTOR_PAIRS.length)];
+    // Anti-répétition : l'hôte évite les 200 dernières paires jouées (mémorisées sur son appareil)
+    let recentes = [];
+    try { recentes = JSON.parse(localStorage.getItem('lmlp-imp-recentes') || '[]'); } catch (e) {}
+    const cleP = p => (p.citizen + '|' + p.impostor).toLowerCase();
+    const libres = IMPOSTOR_PAIRS.filter(p => recentes.indexOf(cleP(p)) < 0);
+    const tirage = libres.length ? libres : IMPOSTOR_PAIRS;
+    const pair0 = tirage[Math.floor(Math.random() * tirage.length)];
+    const pair = Math.random() < 0.5 ? pair0 : { citizen: pair0.impostor, impostor: pair0.citizen };      // l'Infiltré reçoit l'un ou l'autre mot
+    try { localStorage.setItem('lmlp-imp-recentes', JSON.stringify(recentes.concat([cleP(pair0)]).slice(-200))); } catch (e) {}
     const shuffled = impShuffle(names);
 
     // 🕶️ Mode incognito : l'Infiltré reçoit un mot proche… mais personne ne sait qui l'a, pas même lui
