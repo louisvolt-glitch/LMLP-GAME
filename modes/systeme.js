@@ -683,8 +683,8 @@ function systemeFiltre(snapshot) {
 // Appelé par launchGame() : l'hôte ne lance pas un jeu dont les données ne sont pas encore arrivées
 function systemeAvantLancement() {
     const mode = typeof state !== 'undefined' ? state.selectedMode : '';
-    if (mode === 'anomaly' && (document.body.classList.contains('mob') || sysJoueursTel(window.currentRoom).length)) {      // Anomalies ne fonctionne pas sur téléphone
-        sysAnomalieRefus();
+    if (SYS_PC_SEUL[mode] && (document.body.classList.contains('mob') || sysJoueursTel(window.currentRoom).length)) {      // jeux qui ne se jouent pas sur téléphone
+        sysAnomalieRefus(mode);
         return false;
     }
     if (sysRessourcesPretes(mode)) return true;
@@ -762,6 +762,8 @@ function sysPromouvoirSpectateur(data, code) {
 // ============================ 10) APPAREIL DE CHAQUE JOUEUR ============================
 // Chaque joueur indique au salon s'il est sur téléphone ou sur ordinateur (icône sur sa carte dans le salon).
 // Anomalies ne fonctionnant pas sur téléphone, il est grisé pour l'hôte dès qu'un joueur sur téléphone est présent.
+// Jeux réservés aux ordinateurs : grisés pour l'hôte dès qu'un joueur est sur téléphone
+const SYS_PC_SEUL = { anomaly: 'Anomalies', machines: 'Salle des machines' };
 function sysMonAppareil() { return document.body.classList.contains('mob') ? 'tel' : 'ordi'; }
 function sysJoueursTel(data) { return Object.values((data && data.players) || {}).filter(p => p && p.name && !p.isBot && p.appareil === 'tel').map(p => p.name); }
 function sysAppareil(data, code) {
@@ -769,30 +771,32 @@ function sysAppareil(data, code) {
     if (moi && !window.estSpectateur && data.players && data.players[moi] && data.players[moi].appareil !== cur) {
         window.update(window.ref(window.db, 'salons/' + code), { ['players/' + moi + '/appareil']: cur }).catch(() => {});
     }
-    const btn = document.getElementById('protocol-btn-anomaly');
-    if (!btn) return;
     const tels = sysJoueursTel(data), bloque = !!window.isHost && tels.length > 0;
-    if (bloque) {
-        btn.dataset.bloque = '1';
-        btn.style.opacity = '.38'; btn.style.filter = 'grayscale(1)'; btn.style.cursor = 'not-allowed';
-        btn.title = 'Indisponible : ' + tels.join(', ') + (tels.length > 1 ? ' sont' : ' est') + ' sur téléphone';
-    } else if (btn.dataset.bloque) {
-        delete btn.dataset.bloque;
-        btn.style.opacity = ''; btn.style.filter = ''; btn.style.cursor = ''; btn.title = '';
-    }
+    Object.keys(SYS_PC_SEUL).forEach(mode => {
+        const btn = document.getElementById('protocol-btn-' + mode);
+        if (!btn) return;
+        if (bloque) {
+            btn.dataset.bloque = '1';
+            btn.style.opacity = '.38'; btn.style.filter = 'grayscale(1)'; btn.style.cursor = 'not-allowed';
+            btn.title = 'Indisponible : ' + tels.join(', ') + (tels.length > 1 ? ' sont' : ' est') + ' sur téléphone';
+        } else if (btn.dataset.bloque) {
+            delete btn.dataset.bloque;
+            btn.style.opacity = ''; btn.style.filter = ''; btn.style.cursor = ''; btn.title = '';
+        }
+    });
 }
-function sysAnomalieRefus() {
-    const tels = sysJoueursTel(window.currentRoom);
-    if (typeof showToast === 'function') showToast('📱 Anomalies ne se joue pas sur téléphone : ' + (tels.length ? tels.join(', ') + (tels.length > 1 ? ' sont' : ' est') + ' sur téléphone.' : 'choisissez un autre jeu.'));
+function sysAnomalieRefus(mode) {
+    const tels = sysJoueursTel(window.currentRoom), nom = SYS_PC_SEUL[mode] || 'Anomalies';
+    if (typeof showToast === 'function') showToast('📱 ' + nom + ' ne se joue pas sur téléphone : ' + (tels.length ? tels.join(', ') + (tels.length > 1 ? ' sont' : ' est') + ' sur téléphone.' : 'choisissez un autre jeu.'));
     if (typeof window.sfx === 'function') window.sfx('erreur');
 }
 if (SYS_NAVIGATEUR0) {
     // un clic sur le jeu grisé ne le sélectionne pas : il explique pourquoi
     document.addEventListener('click', e => {
-        const b = e.target && e.target.closest ? e.target.closest('#protocol-btn-anomaly[data-bloque="1"]') : null;
+        const b = e.target && e.target.closest ? e.target.closest('[id^="protocol-btn-"][data-bloque="1"]') : null;
         if (!b) return;
         e.preventDefault(); e.stopPropagation();
-        sysAnomalieRefus();
+        sysAnomalieRefus(b.id.replace('protocol-btn-', ''));
     }, true);
     // fenêtre redimensionnée ou téléphone tourné : l'appareil annoncé est mis à jour
     let sysAppareilT = 0;

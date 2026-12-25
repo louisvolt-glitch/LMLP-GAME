@@ -271,6 +271,42 @@ function impTick() {
 }
 
 // ---------------------------------------------------------------------
+//  RAPPEL DU MOT : petit bouton en jeu (on peut oublier son mot en cours de partie)
+// ---------------------------------------------------------------------
+function impBoutonMot(g, myRole) {
+    const ecran = document.getElementById('screen-impostor');
+    let b = document.getElementById('imp-mot-btn');
+    const utile = ecran && myRole && ['WRITING', 'DISCUSSION', 'VOTE', 'GUESS'].indexOf(g.status) >= 0;
+    if (!utile) { if (b) b.remove(); const p = document.getElementById('imp-mot-carte'); if (p) p.remove(); return; }
+    if (!b) {
+        b = document.createElement('button'); b.id = 'imp-mot-btn'; b.type = 'button';
+        b.innerHTML = '👁 Mon mot';
+        b.style.cssText = 'position:fixed;right:14px;bottom:16px;z-index:60;padding:10px 16px;border-radius:999px;border:1px solid rgba(251,191,36,.7);background:rgba(15,23,42,.92);color:#fde68a;font:800 14px system-ui,sans-serif;box-shadow:0 4px 18px rgba(0,0,0,.5);cursor:pointer';
+        b.onclick = () => impMontrerMot();
+        ecran.appendChild(b);
+    }
+    window.impMotInfo = { incognito: !!g.incognito, role: myRole.role, word: myRole.word };
+}
+function impMontrerMot() {
+    const ecran = document.getElementById('screen-impostor'), info = window.impMotInfo;
+    if (!ecran || !info) return;
+    let c = document.getElementById('imp-mot-carte');
+    if (c) { c.remove(); clearTimeout(window.impMotT); return; }      // second appui : on cache
+    let titre, mot;
+    if (info.incognito) { titre = '🕶️ Ton mot de passe'; mot = info.word; }
+    else if (info.role === 'impostor') { titre = "🥷 Tu es l'Infiltré · ton mot"; mot = info.word; }
+    else if (info.role === 'mrwhite') { titre = '👻 Tu es le Clandestin'; mot = 'Aucun mot'; }
+    else { titre = "🧑‍🚀 Membre d'équipage · ton mot"; mot = info.word; }
+    c = document.createElement('div'); c.id = 'imp-mot-carte';
+    c.style.cssText = 'position:fixed;right:14px;bottom:70px;z-index:61;min-width:200px;max-width:80vw;padding:14px 18px;border-radius:16px;border:1px solid rgba(251,191,36,.6);background:#0f172a;box-shadow:0 10px 30px rgba(0,0,0,.6);text-align:center;font-family:system-ui,sans-serif';
+    c.innerHTML = `<div style="font-size:12px;color:#94a3b8;margin-bottom:4px">${impEsc(titre)}</div><div style="font-size:28px;font-weight:900;color:#fbbf24;letter-spacing:.04em">${impEsc(mot)}</div><div style="font-size:11px;color:#64748b;margin-top:6px">Cache ton écran 😉 · disparaît dans 4 s</div>`;
+    c.onclick = () => c.remove();
+    ecran.appendChild(c);
+    clearTimeout(window.impMotT);
+    window.impMotT = setTimeout(() => { const x = document.getElementById('imp-mot-carte'); if (x) x.remove(); }, 4000);
+}
+
+// ---------------------------------------------------------------------
 //  AFFICHAGE
 // ---------------------------------------------------------------------
 window.renderImpostorScreen = function(data) {
@@ -288,6 +324,7 @@ window.renderImpostorScreen = function(data) {
 
     const me = impMe();
     const myRole = g.roles ? g.roles[me] : null;
+    impBoutonMot(g, myRole);
     const present = impHumans(data);
     const round = g.currentRound || 1;
     const idx = g.currentTurnIndex || 0;
