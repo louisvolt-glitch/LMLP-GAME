@@ -75,7 +75,7 @@ window.quitterEcranTele = function () {
     try { if (TV.arretCnx) TV.arretCnx(); } catch (e) {}
     clearInterval(TV.ticker); TV.ticker = null; clearTimeout(TV.coupeT); TV.coupe = false;
     tvTutoFermer();
-    ['tv-ambiance', 'tv-pause', 'tv-ecovue', 'tv-bandeau', 'tv-confirme', 'tv-neige', 'tv-equipe'].forEach(id => { const e = document.getElementById(id); if (e) e.remove(); });
+    ['tv-ambiance', 'tv-pause', 'tv-ecovue', 'tv-bandeau', 'tv-confirme', 'tv-neige', 'tv-equipe', 'tv-ms-finale'].forEach(id => { const e = document.getElementById(id); if (e) e.remove(); });
     tvNettoyer();
     if (TV.code && TV.id) window.update(window.ref(window.db, 'salons/' + TV.code + '/teles'), { [TV.id]: null }).catch(() => {});
     try { localStorage.removeItem('lmlp-tele'); } catch (e) {}
@@ -207,7 +207,7 @@ function tvReglages(d, m) {
     else if (m === 'geoguessr') R.push((S.geoRounds || 5) + ' capsules');
     else if (m === 'cine') R.push((S.cineRounds || 5) + ' bobines');
     else if (m === 'petitsbac') { R.push((S.bacRounds || 3) + ' signaux'); R.push((S.bacCategories || 5) + ' catégories'); }
-    else if (m === 'impostor') R.push((S.impostorRounds || 2) + ' tours d’indices');
+    else if (m === 'impostor') { R.push((S.impostorRounds || 2) + ' tours d’indices'); if (S.impostorMode === 'incognito') R.push('🕶️ Incognito : personne ne sait qui est l’Infiltré'); }
     else if (m === 'anomaly') { R.push((S.anomalyStages || 8) + ' sorties'); R.push(tvOpt('setting-anomaly-theme', S.anomalyTheme)); }
     else if (MANCHES[m]) R.push((S.manchesRounds || 6) + ' manches');
     else if (m === 'magnat') { R.push(Number(S.magnatMinutes) ? S.magnatMinutes + ' min' : 'Sans limite de temps'); R.push('Événements : ' + tvOpt('setting-magnat-events', S.magnatEvents)); }
@@ -321,7 +321,6 @@ const TV_NOM = '📺 Télé';
 const TV_DIRECT = {
     magnat: d => { tvEcranJeu('screen-generic-game'); window.renderMagnatScreen(d); },
     bataille: d => { tvEcranJeu('screen-generic-game'); window.renderBatailleScreen(d); },
-    missive: d => { tvEcranJeu('screen-generic-game'); window.renderMissiveScreen(d); },
     machines: d => { tvEcranJeu('screen-generic-game'); window.renderMachinesScreen(d); },
     expedition: d => window.renderExpeditionScreen(d),
     dictionnaire: d => window.renderDictionnaireScreen(d),
@@ -359,7 +358,7 @@ function tvDirect(d, mode) {
     tvZoomDirect(mode);
 }
 // Taille du texte (▲▼) sur les jeux affichés tels quels
-const TV_ZOOM_DIRECT = { missive: { sel: '#ms-root', plein: true }, machines: { sel: '#sm-root', plein: true }, codenames: { sel: '#screen-codenames' }, dessin: { sel: '#generic-game-content' }, dictionnaire: { sel: '#generic-game-content' } };
+const TV_ZOOM_DIRECT = { machines: { sel: '#sm-root', plein: true }, codenames: { sel: '#screen-codenames' }, dessin: { sel: '#generic-game-content' }, dictionnaire: { sel: '#generic-game-content' } };
 function tvZoomDirect(mode) {
     const Z = TV_ZOOM_DIRECT[mode]; if (!Z) return;
     const el = document.querySelector(Z.sel); if (!el) return;
@@ -397,7 +396,7 @@ TV_VUES.impostor = function (d) {
         ${Array.from({ length: max }, (_, k) => { const c = (ecrit[k + 1] || {})[n]; return `<span class="tv-ind-mot${c ? '' : ' vide'}">${c ? tvEsc(c) : (g.status === 'WRITING' && k + 1 === R && n === actif ? '✍️…' : '—')}</span>`; }).join('')}</div>`).join('')}</div>`;
     const prets = (o, txt) => `<div class="tv-prets">${tvJoueurs(d).map(p => `<span class="${(o || {})[p.name] ? 'ok' : ''}">${tvAvatar(d, p.name, 30)} ${tvEsc(p.name)} ${(o || {})[p.name] ? '✅' : txt}</span>`).join('')}</div>`;
     let corps, sous, fin = 0;
-    if (g.status === 'WORD_REVEAL') { sous = '🤫 Chacun découvre son mot secret'; corps = `<div class="tv-centre"><div class="tv-gros">🤫</div><p>Regardez votre téléphone… sans le montrer à personne !</p>${prets(g.readyToWriting, '⏳')}</div>`; }
+    if (g.status === 'WORD_REVEAL') { sous = g.incognito ? '🕶️ Mode incognito : chacun découvre son mot' : '🤫 Chacun découvre son mot secret'; corps = `<div class="tv-centre"><div class="tv-gros">${g.incognito ? '🕶️' : '🤫'}</div><p>${g.incognito ? 'L’un de vous a reçu un mot différent… et ne le sait pas. C’est peut-être vous !' : 'Regardez votre téléphone… sans le montrer à personne !'}</p>${prets(g.readyToWriting, '⏳')}</div>`; }
     else if (g.status === 'WRITING') { sous = `Tour d’indices ${R} / ${max}`; fin = (g.turnStart || Date.now()) + (g.roundTimer || 30) * 1000;
         corps = `<div class="tv-tour">${tvAvatar(d, actif, 90)}<div><div class="tv-sur">À TOI DE JOUER</div><h1>${tvEsc(actif || '')}</h1><p>écrit un indice en un mot…</p></div></div>${tableau()}`; }
     else if (g.status === 'DISCUSSION') { sous = '🗣️ Débat : qui est l’Infiltré ?'; corps = tableau() + prets(g.readyToVote, '💬'); }
@@ -587,6 +586,79 @@ function tvGeoLieu(el, pos, r) {
     if (!desc) new google.maps.StreetViewService().getPanorama({ location: pos, radius: 2000 }, (res, st) => { if (st === google.maps.StreetViewStatus.OK && res.location && res.location.description && bandeau.style.display === 'none') montrer(res.location.description, ''); });
 }
 
+// ---------- Missive stellaire : la table de jeu publique (les mains restent sur les téléphones) ----------
+const TV_MS_IMG = './missive-visuel/cartes/';
+function tvMsImg(v) { return TV_MS_IMG + (typeof MS_CARDS !== 'undefined' && MS_CARDS[v] ? 'carte-' + v : 'dos') + '.jpg'; }
+function tvMsMini(v, cls) {
+    const C = typeof MS_CARDS !== 'undefined' ? MS_CARDS[v] : null;
+    return `<span class="tv-ms-mini ${C ? '' : 'dos'} ${cls || ''}" style="background-image:url('${tvMsImg(v)}');${C ? '--c:' + C.c : ''}" title="${C ? tvEsc(C.n) : ''}">${C ? `<b>${v}</b>` : ''}</span>`;
+}
+function tvMsPhrase(s) {      // le dernier coup, en une phrase lisible de loin
+    const r = s.r, L = r.last;
+    if (r.phase === 'QM' && r.qm) return { carte: 6, html: `<b>${tvEsc(r.qm.by)}</b> fouille la soute 📦`, res: 'Il garde une carte et remet les autres sous la pioche…' };
+    if (!L || !MS_CARDS[L.c]) return { carte: MS_DOS, html: 'La manche commence', res: `${tvEsc(s.order[r.turn] || '')} joue en premier.` };
+    const C = MS_CARDS[L.c];
+    let h = `<b>${tvEsc(L.by)}</b> joue ${C.i} <b style="color:var(--ms-c)">${tvEsc(C.n)}</b>`;
+    if (L.target && L.target !== L.by) h += ` sur <b>${tvEsc(L.target)}</b>`;
+    else if (L.target && L.c === 5) h += ' sur lui-même';
+    if (L.c === 1 && L.guess >= 0 && MS_CARDS[L.guess]) h += ` : « Tu as ${({ 0: 'l’', 1: 'la ', 2: 'l’', 8: 'la ', 9: 'la ' })[L.guess] || 'le '}${tvEsc(MS_CARDS[L.guess].n)} ? »`;
+    const ok = /Bien vu|éliminé|Souveraine !/.test(L.res || ''), rate = /raté/.test(L.res || '');
+    return { carte: L.c, html: h, res: (ok ? '💥 ' : rate ? '❌ ' : '') + tvEsc(L.res || ''), cls: ok ? 'bon' : rate ? 'rate' : '' };
+}
+TV_VUES.missive = function (d) {
+    const g = d.msGame; if (!g || !g.s || typeof msNorm !== 'function' || typeof MS_CARDS === 'undefined') { tvGeneral(d); return; }
+    const s = msNorm(g.s), r = s.r;
+    if (s.status === 'FINISHED') { tvScene('ms-fin:' + s.startedAt, () => tvPodium(d, 'MISSIVE STELLAIRE')); return; }
+    const actor = msActor(s), fin = r.phase === 'END';
+    tvScene('ms:' + s.startedAt + ':' + s.round + ':' + (fin ? 'F' : 'P'), () => `${tvEntete('✉️', 'MISSIVE STELLAIRE', `Manche ${s.round} · premier à ${s.goal} sceau${s.goal > 1 ? 'x' : ''}`)}
+        <div class="tv-ms">
+            <div class="tv-ms-g"><div class="tv-ms-joueurs" id="tv-ms-j"></div><div class="tv-ms-coup" id="tv-ms-coup"></div></div>
+            <div class="tv-ms-d"><div class="tv-ms-pioche" id="tv-ms-pioche"></div><div class="tv-sur" style="margin:14px 0 6px">CARTES RESTANTES</div><div id="tv-ms-reste"></div></div>
+        </div>`);
+    // chrono du tour (dans l'en-tête)
+    const ch = document.querySelector('#tv-scene .tv-entete'); if (ch && !fin) { let c = ch.querySelector('.tv-chrono'); if (!c) { c = document.createElement('div'); c.className = 'tv-chrono'; ch.appendChild(c); } c.dataset.tvFin = s.dl; }
+    // joueurs : sceaux, état, cartes jouées (visibles de tous)
+    tvHTML(document.getElementById('tv-ms-j'), s.order.map(n => {
+        const out = r.out[n], on = n === actor && !fin, main = (r.hands[n] || []).length;
+        return `<div class="tv-ms-p${on ? ' on' : ''}${out ? ' out' : ''}">
+            <div class="tv-ms-p-h">${tvAvatar(d, n, 54)}<div style="min-width:0"><b>${tvEsc(n)}</b>${r.prot[n] ? ' <span title="Protégé">🛡️</span>' : ''}
+                <div class="tv-ms-sceaux">${'◆'.repeat(s.tokens[n] || 0)}<i>${'◇'.repeat(Math.max(0, s.goal - (s.tokens[n] || 0)))}</i></div></div>
+                <div class="tv-ms-main">${out ? '<em>éliminé</em>' : fin ? r.hands[n].map(v => tvMsMini(v, 'grand')).join('') : Array.from({ length: main }, () => tvMsMini(MS_DOS)).join('')}</div></div>
+            <div class="tv-ms-jouees">${r.disc[n].length ? r.disc[n].map(v => tvMsMini(v)).join('') : '<span class="vide">aucune carte jouée</span>'}</div>
+            ${on ? '<div class="tv-ms-tour">▶ À SON TOUR</div>' : ''}</div>`;
+    }).join(''));
+    // dernier coup, en grand
+    const P = tvMsPhrase(s), Cc = MS_CARDS[P.carte];
+    const cleCoup = (r.last ? r.last.k : -1) + ':' + r.phase + ':' + s.round;
+    const zone = document.getElementById('tv-ms-coup');
+    if (zone && zone.dataset.cle !== cleCoup) {
+        zone.dataset.cle = cleCoup;
+        zone.innerHTML = `<div class="tv-ms-grande ${Cc ? '' : 'dos'}" style="background-image:url('${tvMsImg(P.carte)}')"></div>
+            <div class="tv-ms-txt" style="--ms-c:${Cc ? Cc.c : '#a78bfa'}"><div class="tv-sur">DERNIER COUP</div><div class="tv-ms-phrase">${P.html}</div>
+            <div class="tv-ms-res ${P.cls || ''}">${P.res}</div>${Cc ? `<div class="tv-ms-effet">${Cc.i} ${tvEsc(Cc.n)} (${P.carte}) : ${tvEsc(Cc.t)}</div>` : ''}</div>`;
+        zone.classList.remove('anim'); void zone.offsetWidth; zone.classList.add('anim');
+    }
+    // pioche, carte écartée, cartes hors jeu (à 2)
+    tvHTML(document.getElementById('tv-ms-pioche'), `<div class="tv-ms-pile">${tvMsMini(MS_DOS, 'pile')}<span class="cpt">${r.deck.length}</span><div>Pioche</div></div>
+        <div class="tv-ms-pile">${fin && r.aside >= 0 ? tvMsMini(r.aside, 'pile') : tvMsMini(MS_DOS, 'pile')}<div>Écartée</div></div>
+        ${r.shown.length ? `<div class="tv-ms-pile"><div style="display:flex;gap:4px">${r.shown.map(v => tvMsMini(v)).join('')}</div><div>Hors jeu</div></div>` : ''}`);
+    // cartes encore cachées (paquet moins tout ce qui est visible de tous)
+    const vu = {}, mult = s.order.length > 4 ? 2 : 1;
+    s.order.forEach(n => r.disc[n].forEach(c => { vu[c] = (vu[c] || 0) + 1; })); r.shown.forEach(c => { vu[c] = (vu[c] || 0) + 1; });
+    tvHTML(document.getElementById('tv-ms-reste'), MS_RANGS.map(v => { const C = MS_CARDS[v], tot = C.q * mult, reste = Math.max(0, tot - (vu[v] || 0));
+        return `<div class="tv-ms-r${reste ? '' : ' zero'}"><span class="n" style="background:${C.c}">${v}</span><span class="nm">${C.i} ${tvEsc(C.n)}</span><span class="pts">${'●'.repeat(reste)}<i>${'○'.repeat(tot - reste)}</i></span></div>`; }).join(''));
+    // fin de manche
+    let ov = document.getElementById('tv-ms-finale');
+    if (fin && !ov) { ov = document.createElement('div'); ov.id = 'tv-ms-finale'; document.body.appendChild(ov); }
+    if (!fin && ov) ov.remove();
+    if (ov) tvHTML(ov, `<div class="tv-z"><div class="tv-sur">FIN DE LA MANCHE ${s.round}</div>
+        <h1>${r.winners.length ? '✉️ ' + r.winners.map(tvEsc).join(' et ') + (r.winners.length > 1 ? ' remportent' : ' remporte') + ' la manche !' : 'Personne ne remporte la manche'}</h1>
+        <p>${tvEsc(r.reason)}${r.espion ? ` · 🕵️ L’Espionne rapporte un sceau de plus à <b>${tvEsc(r.espion)}</b>` : ''}</p>
+        <div class="tv-ms-mains">${s.order.map(n => `<div class="${r.winners.indexOf(n) >= 0 ? 'gagne' : ''}">${tvAvatar(d, n, 48)}<b>${tvEsc(n)}</b><div>${r.hands[n].length ? r.hands[n].map(v => tvMsMini(v, 'grand')).join('') : '<em>éliminé</em>'}</div><span class="tv-ms-sceaux">${'◆'.repeat(s.tokens[n] || 0)}<i>${'◇'.repeat(Math.max(0, s.goal - (s.tokens[n] || 0)))}</i></span></div>`).join('')}</div>
+        <p class="aide">Manche suivante dans <span data-tv-fin="${s.dl}"></span></p></div>`);
+    tvZoom();
+};
+
 // ---------- Anomalies : course dans le couloir, sortie par sortie ----------
 TV_VUES.anomaly = function (d) {
     const g = d.anomalyGame; if (!g) { tvGeneral(d); return; }
@@ -736,6 +808,14 @@ function tvSons(d) {
         if (g.status === 'FINISHED') un('ref-fin:' + g.startedAt, 'victoire');
         tvCompte('ref-trouve', pr.reduce((a, x) => a + (x.found || 0), 0), 'touche');
         tvCompte('ref-vies', pr.reduce((a, x) => a + (x.lives == null ? 3 : x.lives), 0), null, 'rate');
+    } else if (m === 'missive' && d.msGame && d.msGame.s && typeof msNorm === 'function') {
+        const ms = msNorm(d.msGame.s), k = ms.startedAt + ':' + ms.round;
+        if (ms.status === 'FINISHED') un('ms-fin:' + ms.startedAt, 'victoire');
+        else if (ms.r.phase === 'END') { un('ms-end:' + k, 'victoire'); un('ms-or:' + k, () => tvFlash()); }
+        else {
+            if (ms.r.last) un('ms-coup:' + k + ':' + ms.r.last.k, 'carte');
+            tvCompte('ms-out:' + k, Object.values(ms.r.out).filter(Boolean).length, 'elimine');
+        }
     } else if (m === 'desamorcage' && d.dsGame) {
         const ds = d.dsGame, k = ds.startedAt;
         if (ds.status === 'FINISHED') { un('ds-fin:' + k, ds.fin && ds.fin.ok ? 'victoire' : 'elimine'); if (ds.fin && ds.fin.ok) un('ds-or:' + k, () => tvFlash()); }
@@ -978,6 +1058,7 @@ function tvAmbiance(d) {
     const secret = jeu && ((m === 'impostor' && d.impostorGame && d.impostorGame.status === 'VOTE')
         || (m === 'dictionnaire' && d.dicoGame && d.dicoGame.phase === 'VOTER'));
     a.classList.toggle('sombre', !!secret);
+    if (!(jeu && m === 'missive' && d.msGame && d.msGame.s && d.msGame.s.r && d.msGame.s.r.phase === 'END' && d.msGame.s.status !== 'FINISHED')) { const f = document.getElementById('tv-ms-finale'); if (f) f.remove(); }
     tvEquipes(d);
     tvNeige(!document.body.classList.contains('tv-direct'));
     tvVersionPeutVerifier(d);
@@ -1358,6 +1439,56 @@ function tvStyle() {
     #tele-root .tv-ds-fin h1{font:900 96px system-ui,sans-serif;letter-spacing:.06em;margin:10px 0;color:#fff}
     #tele-root .tv-ds-fin p{font-size:30px;color:#e2e8f0}
     @keyframes tvBoum{0%{opacity:0;transform:scale(1.4)}20%{opacity:1;background:#fff}100%{transform:none}}
+    #tele-root .tv-ms{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:22px}
+    #tele-root .tv-ms-g{display:flex;flex-direction:column;gap:16px;min-width:0}
+    #tele-root .tv-ms-joueurs{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:12px}
+    #tele-root .tv-ms-p{position:relative;padding:12px 14px;border-radius:18px;background:#0b1222;border:1px solid #1e293b;transition:all .4s}
+    #tele-root .tv-ms-p.on{border-color:#fbbf24;box-shadow:0 0 26px rgba(251,191,36,.35);background:#1a1406}
+    #tele-root .tv-ms-p.out{opacity:.4;filter:grayscale(.6)}
+    #tele-root .tv-ms-p-h{display:flex;align-items:center;gap:10px;font-size:21px}
+    #tele-root .tv-ms-p-h>div:nth-child(2){flex:1}
+    .tv-ms-sceaux{font-size:20px;color:#fbbf24;letter-spacing:.12em}
+    .tv-ms-sceaux i{font-style:normal;color:#475569}
+    #tele-root .tv-ms-main{display:flex;gap:4px}
+    #tele-root .tv-ms-main em{font-style:normal;color:#f87171;font-weight:800;font-size:15px}
+    #tele-root .tv-ms-jouees{display:flex;flex-wrap:wrap;gap:4px;margin-top:10px;min-height:52px;align-items:center}
+    #tele-root .tv-ms-jouees .vide{font-size:14px;color:#475569}
+    #tele-root .tv-ms-tour{position:absolute;top:-11px;right:14px;padding:2px 10px;border-radius:99px;background:#fbbf24;color:#1c1917;font:900 12px ui-monospace,monospace;letter-spacing:.08em}
+    .tv-ms-mini{position:relative;display:inline-flex;align-items:flex-start;justify-content:flex-start;width:36px;height:50px;border-radius:5px;background:#1e1b4b center 40%/cover;border:1px solid rgba(255,255,255,.35);flex-shrink:0}
+    .tv-ms-mini b{margin:1px 0 0 3px;font:900 17px system-ui;color:#fff;text-shadow:0 0 3px #000,0 0 6px #000}
+    .tv-ms-mini.grand{width:52px;height:72px}
+    .tv-ms-mini.pile{width:74px;height:104px;border-radius:8px}
+    #tele-root .tv-ms-coup{flex:1;display:flex;gap:26px;align-items:center;padding:20px 24px;border-radius:22px;background:linear-gradient(135deg,rgba(46,16,101,.45),rgba(2,6,23,.6));border:1px solid rgba(167,139,250,.35);min-height:260px}
+    #tele-root .tv-ms-coup.anim .tv-ms-grande{animation:tvMsCarte .7s cubic-bezier(.2,.9,.3,1.2) both}
+    #tele-root .tv-ms-coup.anim .tv-ms-txt{animation:tvEntre .6s ease .25s both}
+    @keyframes tvMsCarte{0%{transform:translateY(-40px) rotateY(90deg) scale(.7);opacity:0}100%{transform:none;opacity:1}}
+    #tele-root .tv-ms-grande{width:150px;aspect-ratio:1536/2752;flex-shrink:0;border-radius:12px;background:#1e1b4b center/cover;border:2px solid rgba(255,255,255,.6);box-shadow:0 10px 30px rgba(0,0,0,.6)}
+    #tele-root .tv-ms-txt{min-width:0}
+    #tele-root .tv-ms-phrase{font:800 34px/1.25 system-ui,sans-serif;color:#f8fafc;margin:6px 0 10px}
+    #tele-root .tv-ms-res{font-size:26px;font-weight:700;color:#cbd5e1}
+    #tele-root .tv-ms-res.bon{color:#fca5a5}
+    #tele-root .tv-ms-res.rate{color:#94a3b8}
+    #tele-root .tv-ms-effet{margin-top:14px;font-size:16px;color:#64748b;line-height:1.4}
+    #tele-root .tv-ms-d{padding:14px 16px;border-radius:18px;background:#0b1222;border:1px solid #1e293b}
+    #tele-root .tv-ms-pioche{display:flex;gap:14px;justify-content:center}
+    #tele-root .tv-ms-pile{position:relative;text-align:center;font:700 13px ui-monospace,monospace;color:#94a3b8}
+    #tele-root .tv-ms-pile>.cpt{position:absolute;top:84px;right:-8px;min-width:30px;padding:2px 7px;border-radius:99px;background:#fbbf24;color:#1c1917;font:900 16px system-ui}
+    #tele-root .tv-ms-r{display:grid;grid-template-columns:30px minmax(0,1fr) auto;align-items:center;gap:8px;padding:5px 0;border-bottom:1px solid rgba(148,163,184,.12);font-size:16px}
+    #tele-root .tv-ms-r.zero{opacity:.35}
+    #tele-root .tv-ms-r .n{width:28px;height:28px;border-radius:7px;display:flex;align-items:center;justify-content:center;font-weight:900;color:#fff}
+    #tele-root .tv-ms-r .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    #tele-root .tv-ms-r .pts{color:#fbbf24;letter-spacing:.06em;font-size:13px}
+    #tele-root .tv-ms-r .pts i{font-style:normal;color:#334155}
+    #tv-ms-finale{position:fixed;inset:0;z-index:10056;color:#e2e8f0;font-family:system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;background:radial-gradient(ellipse at center,rgba(46,16,101,.95),rgba(2,6,23,.97));animation:tvEntre .5s ease both;padding:40px}
+    #tv-ms-finale .tv-sur{font:800 15px ui-monospace,monospace;letter-spacing:.3em;color:#67e8f9}
+    #tv-ms-finale .tv-z{display:flex;flex-direction:column;align-items:center}
+    #tv-ms-finale h1{font:900 54px system-ui,sans-serif;color:#fde68a;margin:10px 0}
+    #tv-ms-finale p{font-size:24px;color:#cbd5e1}
+    #tv-ms-finale .aide{font-size:18px;color:#64748b;margin-top:20px}
+    #tv-ms-finale .tv-ms-mains{display:flex;flex-wrap:wrap;justify-content:center;gap:14px;margin-top:24px}
+    #tv-ms-finale .tv-ms-mains>div{display:flex;flex-direction:column;align-items:center;gap:6px;padding:14px 18px;border-radius:18px;background:#0b1222;border:1px solid #1e293b;font-size:19px;min-width:140px}
+    #tv-ms-finale .tv-ms-mains>div.gagne{border-color:#fbbf24;box-shadow:0 0 26px rgba(251,191,36,.4)}
+    #tv-ms-finale .tv-ms-mains em{font-style:normal;color:#f87171}
     @keyframes tvEntre{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
     @keyframes tvPulse{50%{opacity:.45}}
     @media (max-width:700px){#tele-root .tv-salon,#tele-root .tv-deux{grid-template-columns:1fr}#tele-root .tv-jeu{zoom:1}}`;

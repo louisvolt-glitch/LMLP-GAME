@@ -27,6 +27,19 @@ const MS_CARDS = {
     8: { n: 'Stratège', i: '🧠', q: 1, c: '#4338ca', t: "Aucun effet, mais vous DEVEZ la jouer si vous tenez aussi le Téléporteur ou le Diplomate." },
     9: { n: 'Souveraine', i: '👑', q: 1, c: '#b91c1c', t: "Si vous la jouez ou la défaussez, vous êtes éliminé de la manche." }
 };
+// Effet de chaque carte en une phrase (écran du téléphone)
+const MS_COURT = {
+    0: "Aucun effet. En fin de manche, si tu es le seul encore en lice à en avoir joué une : +1 sceau.",
+    1: "Devine la carte d'un joueur : s'il l'a, il est éliminé.",
+    2: "Regarde en secret la carte d'un joueur.",
+    3: "Compare ta carte avec celle d'un joueur : la plus faible est éliminée.",
+    4: "Personne ne peut te viser jusqu'à ton prochain tour.",
+    5: "Un joueur (toi compris) jette sa carte et en pioche une nouvelle.",
+    6: "Pioche 2 cartes, garde-en une et remets les autres sous la pioche.",
+    7: "Échange ta carte avec celle d'un joueur.",
+    8: "Aucun effet, mais obligatoire si tu tiens aussi le Téléporteur ou le Diplomate.",
+    9: "La plus forte. Si tu la joues ou la défausses, tu es éliminé !"
+};
 const MS_MAX = 9;               // valeur de la carte la plus forte (la Souveraine)
 const MS_DOS = -1;              // « carte retournée » (dos) et « aucune carte » : 0 est maintenant l'Espionne
 const MS_RANGS = Object.keys(MS_CARDS).map(Number).sort((a, b) => b - a);   // 9, 8, ..., 1, 0
@@ -272,7 +285,7 @@ if (typeof module !== 'undefined' && module.exports) {
 
 // ============================ 2) BOUCLE DE L'HÔTE ============================
 const msHost = { startedAt: 0, state: null, done: {} };
-const msUI = { seenSess: '', seenSeq: 0, sess: '', sig: '', sel: -1, target: '', guess: MS_DOS, shown: '', fond: 0, qmSeq: -1 };
+const msUI = { seenSess: '', seenSeq: 0, sess: '', sig: '', sel: -1, target: '', guess: MS_DOS, shown: '', fond: 0, qmSeq: -1, choisi: false, sheet: '', secretVu: 0, layout: '', tele: false };
 
 function msEsc(v) {
     return String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -411,6 +424,53 @@ const MS_CSS = `
 #ms-end{position:absolute;inset:0;z-index:10;display:none;align-items:center;justify-content:center;background:rgba(2,6,23,.8)}
 @media (max-width:900px){#ms-root{overflow-y:auto}#ms-main{display:flex;flex-direction:column;flex:none}#ms-table,#ms-side{min-height:auto}}`;
 
+const MS_CSS_TEL = `
+#ms-root.ms-tel{font-size:16px;padding:10px;gap:10px;overflow-y:auto}
+.ms-tel #ms-top{padding:8px 10px;gap:8px;flex-wrap:wrap}
+.ms-tel #ms-round{font-size:14px;color:#e2e8f0;font-weight:700}
+.ms-tel #ms-timer{font-family:monospace;font-weight:900;color:#fbbf24}
+.ms-tel .mt-outils{display:flex;gap:6px}
+.mt-btn{padding:7px 11px;border-radius:10px;border:1px solid #475569;background:#1e293b;color:#f1f5f9;font-weight:800;font-size:13px;cursor:pointer}
+.mt-btn.on{background:#065f46;border-color:#6ee7b7}
+#ms-tel-main{flex:1;display:flex;flex-direction:column;align-items:center;gap:12px;text-align:center;padding:6px 4px 20px}
+.mt-titre{font-size:20px;font-weight:900;color:#e2e8f0}.mt-titre.vert{color:#6ee7b7}.mt-titre.or{color:#5eead4}.mt-titre.rouge{color:#f87171}
+.mt-p{font-size:14px;color:#cbd5e1;margin:0;line-height:1.4}
+.mt-alerte{font-size:14px;color:#fca5a5;font-weight:800;margin:0}
+.mt-main{display:flex;gap:14px;justify-content:center;align-items:flex-end;flex-wrap:wrap}
+.mt-effet{max-width:420px;width:100%;padding:12px 14px;border-radius:14px;background:rgba(13,16,38,.9);border:1px solid var(--c,#475569);font-size:15px;line-height:1.4;color:#e2e8f0;text-align:left}
+.mt-effet b{display:block;font-size:17px;margin-bottom:3px;color:#fff}
+.mt-go{width:100%;max-width:420px;padding:15px;border:none;border-radius:14px;background:#059669;color:#fff;font:900 18px system-ui,sans-serif;cursor:pointer}
+.mt-go:disabled{opacity:.35}
+.mt-retour{align-self:flex-start;background:none;border:none;color:#94a3b8;font-size:14px;font-weight:700;cursor:pointer}
+.mt-liste{display:flex;flex-direction:column;gap:8px;width:100%;max-width:420px}
+.mt-joueur{display:flex;align-items:center;gap:12px;padding:10px 14px;border-radius:14px;border:2px solid #334155;background:#0f172a;color:#f1f5f9;font-size:17px;font-weight:800;cursor:pointer;text-align:left}
+.mt-joueur>span:not(.ms-av){flex:1}.mt-joueur .ms-av{width:40px;height:40px;flex:0 0 40px}.mt-joueur em{font-style:normal;font-size:13px;color:#94a3b8}
+.mt-joueur.on{border-color:#6ee7b7;background:#064e3b}
+.mt-joueur:disabled{opacity:.4;cursor:default}
+.mt-q{font-size:16px;color:#e2e8f0;font-weight:700}
+.mt-grille{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;width:100%;max-width:420px}
+.mt-num{display:flex;flex-direction:column;align-items:center;gap:2px;padding:10px 4px;border-radius:12px;border:2px solid #334155;background:#0f172a;color:#fff;cursor:pointer}
+.mt-num b{font-size:22px;width:36px;height:36px;border-radius:9px;display:flex;align-items:center;justify-content:center;background:var(--c)}
+.mt-num span{font-size:11px;color:#cbd5e1}
+.mt-num.on{border-color:#6ee7b7;background:#064e3b}
+.mt-choix{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
+.mt-attente{display:flex;align-items:center;gap:12px;padding:12px 16px;border-radius:14px;background:rgba(13,16,38,.9);border:1px solid rgba(251,191,36,.5);font-size:16px;text-align:left}
+.mt-attente span{color:#67e8f9;font-size:14px}
+.mt-coup{max-width:420px;font-size:14px;line-height:1.45;color:#e2e8f0;padding:10px 12px;border-radius:12px;background:rgba(13,16,38,.7);border:1px solid rgba(148,163,184,.25)}
+#ms-secret,#ms-sheet{position:absolute;inset:0;z-index:30;display:none;align-items:center;justify-content:center;background:rgba(2,6,23,.9);padding:14px}
+.mt-boite{display:flex;flex-direction:column;align-items:center;gap:12px;padding:20px;border-radius:20px;border:2px solid #22d3ee;background:#06202a;max-width:420px;width:100%;text-align:center}
+.mt-feuille{width:100%;max-width:520px;max-height:100%;overflow-y:auto;padding:14px;border-radius:18px;background:#0d1026;border:1px solid rgba(196,181,253,.4)}
+.mt-feuille-h{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;font-size:17px}
+.mt-ligne{display:flex;align-items:center;gap:10px;padding:8px 4px;border-bottom:1px solid rgba(148,163,184,.15)}
+.mt-ligne.on{background:rgba(251,191,36,.1)}.mt-ligne.out{opacity:.45}
+.mt-minis{display:flex;gap:3px;flex-wrap:wrap;justify-content:flex-end;max-width:45%}
+.mt-minis .ms-mini{--w:2.2em}
+.mt-n{flex-shrink:0;width:30px;height:30px;border-radius:8px;display:flex;align-items:center;justify-content:center;font-style:normal;font-weight:900;color:#fff}
+.mt-restes{display:flex;flex-wrap:wrap;gap:6px}
+.mt-restes span{display:inline-flex;align-items:center;gap:5px;padding:4px 8px;border-radius:9px;background:#0f172a;border:1px solid #334155;font-size:12px}
+.mt-restes i{font-style:normal;width:18px;height:18px;border-radius:5px;display:inline-flex;align-items:center;justify-content:center;font-weight:900;color:#fff;font-size:11px}
+.ms-tel .ms-hand .ms-sel{transform:translateY(-5%)}
+`;
 function msAvatarHtml(name) {
     const d = window.msData, p = d && d.players && d.players[name];
     const src = p && p.avatar && p.avatar.src;
@@ -445,13 +505,14 @@ function msSeals(n, goal) { return '<span style="color:#fbbf24;letter-spacing:.1
 function msRender(s, force) {
     const me = msMe(), r = s.r, playing = s.order.indexOf(me) >= 0;
     const actor = msActor(s), myTurn = actor === me;
-    if (!myTurn) { msUI.sel = -1; msUI.target = ''; msUI.guess = MS_DOS; }
+    if (!myTurn) { msUI.sel = -1; msUI.target = ''; msUI.guess = MS_DOS; msUI.choisi = false; }
     const qmMoi = myTurn && r.phase === 'QM';
     if (qmMoi && msUI.qmSeq !== s.seq) { msUI.qmSeq = s.seq; msUI.sel = -1; msUI.fond = 0; }      // nouvelle fouille : rien de choisi
-    const sig = JSON.stringify([s.seq, msUI.sel, msUI.target, msUI.guess, msUI.fond, me]);
+    const sig = JSON.stringify([s.seq, msUI.sel, msUI.target, msUI.guess, msUI.fond, me, msUI.choisi, msUI.sheet, msUI.secretVu, msUI.tele]);
     if (!force && sig === msUI.sig) return;
     msUI.sig = sig;
     msSounds(s, me);
+    if (msUI.layout === 'tel') { msRenderTel(s); return; }      // téléphone (ou télé branchée) : écran simplifié
 
     const hand = playing ? r.hands[me] : [];
     const selCard = myTurn && r.phase === 'PLAY' && msUI.sel >= 0 && hand[msUI.sel] != null ? hand[msUI.sel] : MS_DOS;      // MS_DOS = aucune carte choisie (0 = l'Espionne)
@@ -563,7 +624,12 @@ function msRender(s, force) {
 
     msAnimer(s, me);
 
-    // ----- fin de manche / fin de partie -----
+    msRenderFin(s, playing);
+    msTick();
+}
+// ----- fin de manche / fin de partie (commune aux deux écrans) -----
+function msRenderFin(s, playing) {
+    const r = s.r;
     const end = document.getElementById('ms-end');
     if (r.phase === 'END') {
         const over = s.status === 'FINISHED';
@@ -582,6 +648,96 @@ function msRender(s, force) {
         </div>`;
     } else { end.style.display = 'none'; end.innerHTML = ''; }
     msTick();
+}
+// ============================ ÉCRAN TÉLÉPHONE SIMPLIFIÉ ============================
+// Le public (joueurs, cartes jouées, cartes restantes, dernier coup) est sur la télé ; le téléphone ne montre
+// que TA main et UNE question à la fois. Sans télé, la table s'ouvre avec le bouton « 👁 Table ».
+function msTelCarte(v, w, cls, attrs) { return msCardHtml(v, cls || '', attrs || '', w); }
+function msPhraseCourte(s) {
+    const r = s.r, L = r.last;
+    if (r.phase === 'QM' && r.qm) return msEsc(r.qm.by) + ' fouille la soute 📦';
+    if (!L || !MS_CARDS[L.c]) return 'La manche commence.';
+    const C = MS_CARDS[L.c];
+    return `<b>${msEsc(L.by)}</b> a joué ${C.i} <b>${msEsc(C.n)}</b>${L.target && L.target !== L.by ? ' sur <b>' + msEsc(L.target) + '</b>' : ''}${L.res ? '<br><span style="color:#94a3b8">' + msEsc(L.res) + '</span>' : ''}`;
+}
+function msRenderTel(s) {
+    const me = msMe(), r = s.r, playing = s.order.indexOf(me) >= 0, actor = msActor(s), myTurn = actor === me && s.status === 'PLAYING';
+    const hand = playing ? r.hands[me] : [], tele = msUI.tele;
+    document.getElementById('ms-round').innerHTML = `Manche ${s.round}${playing ? ' · ' + msSeals(s.tokens[me] || 0, s.goal) : ''}`;
+    const attente = `<div class="mt-attente">${msAvatarHtml(actor)}<div>Au tour de <b>${msEsc(actor)}</b>${tele ? '<br><span>📺 Regarde la télé</span>' : ''}</div></div>${tele ? '' : `<div class="mt-coup">${msPhraseCourte(s)}</div>`}`;
+    let h = '';
+    if (!playing) h = `<div class="mt-titre">👀 Tu regardes la partie</div>${attente}`;
+    else if (r.phase === 'END') h = `<div class="mt-titre">Fin de la manche</div>${hand[0] != null ? msTelCarte(hand[0], 'min(46vw,34vh)') : ''}`;
+    else if (r.out[me]) h = `<div class="mt-titre rouge">Éliminé de cette manche</div><p class="mt-p">Patiente jusqu'à la prochaine manche.</p>${attente}`;
+    else if (myTurn && r.phase === 'QM') {
+        const rest = msUI.sel >= 0 ? hand.map((c, k) => ({ c: c, k: k })).filter(x => x.k !== msUI.sel) : [];
+        h = `<div class="mt-titre or">📦 Quelle carte gardes-tu ?</div><p class="mt-p">Les autres retournent sous la pioche.</p>
+            <div class="mt-main ms-hand">${hand.map((c, i) => msTelCarte(c, hand.length > 2 ? 'min(28vw,24vh)' : 'min(38vw,28vh)', 'ms-pick' + (msUI.sel === i ? ' ms-sel' : ''), `data-act="card" data-i="${i}"`)).join('')}</div>`
+            + (msUI.sel >= 0 && rest.length === 2 ? `<div class="mt-q">Laquelle va <b>tout au fond</b> de la pioche ?</div><div class="mt-choix">${rest.map((x, j) => `<button class="mt-btn ${msUI.fond === j ? 'on' : ''}" data-act="fond" data-v="${j}">${MS_CARDS[x.c].i} ${MS_CARDS[x.c].n} (${x.c})</button>`).join('')}</div>` : '')
+            + (msUI.sel >= 0 ? `<button class="mt-go" data-act="keep">Garder ${MS_CARDS[hand[msUI.sel]].n}</button>` : '');
+    }
+    else if (myTurn) {
+        const forced = msForced(hand);
+        const sel = msUI.sel >= 0 && hand[msUI.sel] != null ? hand[msUI.sel] : MS_DOS;
+        const targets = sel >= 0 ? msTargets(s, me, sel) : [];
+        const needT = sel >= 0 && msNeedsTarget(sel) && targets.length > 0, needG = sel === 1 && needT;
+        if (!msUI.choisi || !needT) {
+            const C = MS_CARDS[sel];
+            h = `<div class="mt-titre vert">À toi ! Quelle carte joues-tu ?</div>
+                ${forced ? '<p class="mt-alerte">Tu tiens la Stratège avec le Téléporteur ou le Diplomate : tu dois jouer la Stratège.</p>' : ''}
+                <div class="mt-main ms-hand">${hand.map((c, i) => { const bloque = forced && c !== 8; return msTelCarte(c, 'min(40vw,30vh)', (bloque ? 'ms-no' : 'ms-pick') + (msUI.sel === i ? ' ms-sel' : ''), bloque ? '' : `data-act="card" data-i="${i}"`); }).join('')}</div>`
+                + (C ? `<div class="mt-effet" style="--c:${C.c}"><b>${C.i} ${C.n} (${sel})</b>${MS_COURT[sel]}</div>
+                    ${sel === 9 ? '<p class="mt-alerte">⚠️ Si tu joues la Souveraine, tu es éliminé !</p>' : ''}
+                    ${msNeedsTarget(sel) && !targets.length ? '<p class="mt-p">Tous les autres joueurs sont protégés : la carte sera jouée sans effet.</p>' : ''}
+                    ${needT ? `<button class="mt-go" data-act="choisir">Choisir cette carte ▶</button>` : `<button class="mt-go" data-act="play">Jouer ${C.n}</button>`}`
+                  : '<p class="mt-p">Touche une carte pour voir ce qu’elle fait.</p>');
+        } else {
+            const C = MS_CARDS[sel], dispo = s.order.filter(n => !r.out[n] && (n !== me || sel === 5));
+            h = `<button class="mt-retour" data-act="retour">← Changer de carte</button>
+                <div class="mt-titre vert">${C.i} Qui vises-tu ?</div>
+                <div class="mt-liste">${dispo.map(n => { const ok = targets.indexOf(n) >= 0;
+                    return `<button class="mt-joueur ${msUI.target === n ? 'on' : ''}" ${ok ? `data-act="target" data-n="${msEsc(n)}"` : 'disabled'}>${msAvatarHtml(n)}<span>${msEsc(n)}${n === me ? ' (toi)' : ''}</span>${!ok ? '<em>🛡️ protégé</em>' : ''}</button>`; }).join('')}</div>`
+                + (needG && msUI.target ? `<div class="mt-q">Quelle carte a <b>${msEsc(msUI.target)}</b> ?</div>
+                    <div class="mt-grille">${MS_RANGS.filter(v => v !== 1).reverse().map(v => `<button class="mt-num ${msUI.guess === v ? 'on' : ''}" data-act="guess" data-v="${v}" style="--c:${MS_CARDS[v].c}"><b>${v}</b><span>${MS_CARDS[v].n}</span></button>`).join('')}</div>` : '')
+                + `<button class="mt-go" data-act="play" ${msUI.target && (!needG || msUI.guess >= 0) ? '' : 'disabled'}>Jouer ${C.n}</button>`;
+        }
+    }
+    else {
+        const v = hand[0];
+        h = `<div class="mt-titre">Ta carte secrète</div>
+            ${v != null ? msTelCarte(v, 'min(50vw,36vh)') + `<div class="mt-effet" style="--c:${MS_CARDS[v].c}"><b>${MS_CARDS[v].i} ${MS_CARDS[v].n} (${v})</b>${MS_COURT[v]}</div>` : ''}
+            ${r.peek && r.peek.target === me ? `<p class="mt-p" style="color:#67e8f9">🔭 ${msEsc(r.peek.by)} a regardé ta carte.</p>` : ''}${attente}`;
+    }
+    document.getElementById('ms-tel-main').innerHTML = h;
+
+    // secret : ce que l'Analyste vient de voir (toi seul)
+    const sec = document.getElementById('ms-secret');
+    if (r.peek && r.peek.by === me && msUI.secretVu !== r.peek.k && MS_CARDS[r.peek.c]) {
+        sec.style.display = 'flex';
+        sec.innerHTML = `<div class="mt-boite"><div class="mt-titre" style="color:#67e8f9">🔭 Toi seul vois ça</div>${msTelCarte(r.peek.c, 'min(44vw,32vh)', 'ms-retourne')}
+            <p class="mt-p" style="font-size:17px"><b>${msEsc(r.peek.target)}</b> tient <b>${MS_CARDS[r.peek.c].n} (${r.peek.c})</b></p><button class="mt-go" data-act="secret-ok">J'ai retenu</button></div>`;
+    } else { sec.style.display = 'none'; sec.innerHTML = ''; }
+
+    // feuilles : la table (sans télé) et l'aide des cartes
+    const sh = document.getElementById('ms-sheet');
+    if (msUI.sheet === 'table') {
+        const vu = {}, mult = s.order.length > 4 ? 2 : 1;
+        s.order.forEach(n => r.disc[n].forEach(c => { vu[c] = (vu[c] || 0) + 1; })); r.shown.forEach(c => { vu[c] = (vu[c] || 0) + 1; });
+        sh.style.display = 'flex';
+        sh.innerHTML = `<div class="mt-feuille"><div class="mt-feuille-h"><b>👁 La table</b><button class="mt-btn" data-act="fermer">✕ Fermer</button></div>
+            <div class="mt-coup" style="margin:0 0 10px">${msPhraseCourte(s)}</div>
+            ${s.order.map(n => `<div class="mt-ligne ${r.out[n] ? 'out' : ''} ${n === actor ? 'on' : ''}">${msAvatarHtml(n)}<div style="flex:1;min-width:0"><b>${msEsc(n)}</b>${r.prot[n] ? ' 🛡️' : ''}${r.out[n] ? ' <span style="color:#f87171;font-size:12px">éliminé</span>' : ''}<div style="font-size:13px">${msSeals(s.tokens[n] || 0, s.goal)}</div></div><div class="mt-minis">${r.disc[n].map(msMiniHtml).join('')}</div></div>`).join('')}
+            <div class="mt-q" style="margin-top:12px">Cartes encore cachées · pioche : ${r.deck.length}</div>
+            <div class="mt-restes">${MS_RANGS.map(v => { const C = MS_CARDS[v], tot = C.q * mult, reste = Math.max(0, tot - (vu[v] || 0)); return `<span style="${reste ? '' : 'opacity:.35'}"><i style="background:${C.c}">${v}</i>${C.n} × ${reste}</span>`; }).join('')}</div></div>`;
+    } else if (msUI.sheet === 'aide') {
+        sh.style.display = 'flex';
+        sh.innerHTML = `<div class="mt-feuille"><div class="mt-feuille-h"><b>❔ Les cartes</b><button class="mt-btn" data-act="fermer">✕ Fermer</button></div>
+            <p class="mt-p" style="text-align:left;margin-bottom:8px">À ton tour : pioche, puis joue une de tes 2 cartes. Gagne la manche en étant le dernier en lice, ou avec la carte la plus forte quand la pioche est vide.</p>
+            ${MS_RANGS.map(v => `<div class="mt-ligne"><i class="mt-n" style="background:${MS_CARDS[v].c}">${v}</i><div><b>${MS_CARDS[v].i} ${MS_CARDS[v].n}</b> <span style="color:#94a3b8;font-size:12px">× ${MS_CARDS[v].q * (s.order.length > 4 ? 2 : 1)}</span><div style="font-size:13px;color:#cbd5e1">${MS_COURT[v]}</div></div></div>`).join('')}</div>`;
+    } else { sh.style.display = 'none'; sh.innerHTML = ''; }
+
+    msAnimer(s, me);
+    msRenderFin(s, playing);
 }
 // Sons : carte jouée, élimination, début de mon tour, fin de manche (rien au premier affichage)
 // ============================ ANIMATIONS DES CARTES ============================
@@ -692,9 +848,14 @@ function msOnAct(d) {
     if (!s) return;
     const me = msMe();
     if (d.act === 'next') { msSend({ t: 'next' }); return; }
+    if (d.act === 'table' || d.act === 'aide') { msUI.sheet = msUI.sheet === d.act ? '' : d.act; msRender(s, true); return; }
+    if (d.act === 'fermer') { msUI.sheet = ''; msRender(s, true); return; }
+    if (d.act === 'secret-ok') { msUI.secretVu = s.r.peek ? s.r.peek.k : 0; msRender(s, true); return; }
     if (msActor(s) !== me) return;
-    if (d.act === 'card') { const i = Number(d.i); msUI.sel = msUI.sel === i ? -1 : i; msUI.target = ''; msUI.guess = MS_DOS; msUI.fond = 0; }
-    else if (d.act === 'target') msUI.target = d.n || '';
+    if (d.act === 'choisir') { msUI.choisi = true; msUI.target = ''; msUI.guess = MS_DOS; }
+    else if (d.act === 'retour') { msUI.choisi = false; msUI.target = ''; msUI.guess = MS_DOS; }
+    else if (d.act === 'card') { const i = Number(d.i); msUI.sel = msUI.sel === i ? -1 : i; msUI.target = ''; msUI.guess = MS_DOS; msUI.fond = 0; msUI.choisi = false; }
+    else if (d.act === 'target') { msUI.target = d.n || ''; msUI.guess = MS_DOS; }
     else if (d.act === 'guess') { const v = Number(d.v); msUI.guess = Number.isInteger(v) ? v : MS_DOS; }
     else if (d.act === 'fond') msUI.fond = Number(d.v) === 1 ? 1 : 0;
     else if (d.act === 'keep') {
@@ -715,8 +876,21 @@ function msBuildLayout() {
     if (!content) return;
     let st = document.getElementById('ms-style');
     if (!st) { st = document.createElement('style'); st.id = 'ms-style'; document.head.appendChild(st); }
-    st.textContent = MS_CSS;
-    content.innerHTML = `
+    st.textContent = MS_CSS + MS_CSS_TEL;
+    if (msUI.layout === 'tel') {
+        content.innerHTML = `
+        <div id="ms-root" class="ms-tel">
+            <div id="ms-top">
+                <span id="ms-round"></span>
+                <span id="ms-timer"></span>
+                <span class="mt-outils"><button class="mt-btn" data-act="table">👁 Table</button><button class="mt-btn" data-act="aide" aria-label="Aide des cartes">❔</button></span>
+            </div>
+            <div id="ms-tel-main"></div>
+            <div id="ms-secret"></div>
+            <div id="ms-sheet"></div>
+            <div id="ms-end"></div>
+        </div>`;
+    } else content.innerHTML = `
         <div id="ms-root">
             <div id="ms-top">
                 <span class="sci-font" style="font-weight:800;letter-spacing:.2em;color:#c4b5fd">✉️ MISSIVE STELLAIRE</span>
@@ -775,6 +949,10 @@ if (typeof window !== 'undefined') {
         if (msUI.seenSess === sess && s.seq < msUI.seenSeq) return;
         msUI.seenSess = sess; msUI.seenSeq = s.seq;
         window.msData = data;
+        // écran simplifié sur téléphone, ou partout quand une télé affiche la table
+        msUI.tele = !!(data.teles && Object.keys(data.teles).length);
+        const layout = (msUI.tele || window.innerWidth < 900) ? 'tel' : 'table';
+        if (layout !== msUI.layout) { msUI.layout = layout; msUI.sig = ''; const old = document.getElementById('ms-root'); if (old) old.remove(); }
         try {
             if (!window.msTicker) window.msTicker = setInterval(() => { msTick(); msHostTick(); }, 1000);
             if (msUI.sess !== sess || !document.getElementById('ms-root')) {

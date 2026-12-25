@@ -55,10 +55,12 @@ window.startImpostorGame = function() {
     const pair = IMPOSTOR_PAIRS[Math.floor(Math.random() * IMPOSTOR_PAIRS.length)];
     const shuffled = impShuffle(names);
 
+    // 🕶️ Mode incognito : l'Infiltré reçoit un mot proche… mais personne ne sait qui l'a, pas même lui
+    const incognito = (document.getElementById('setting-impostor-mode')?.value || 'classique') === 'incognito';
     const roles = {};
     roles[shuffled[0]] = { role: 'impostor', word: pair.impostor };
     let start = 1;
-    if (names.length >= 5) {                       // Mr. White à partir de 5 joueurs
+    if (names.length >= 5 && !incognito) {         // Mr. White à partir de 5 joueurs (pas en incognito : sans mot, il se saurait différent)
         roles[shuffled[1]] = { role: 'mrwhite', word: '???' };
         start = 2;
     }
@@ -72,8 +74,10 @@ window.startImpostorGame = function() {
         selectedMode: 'impostor',
         'settings/timer': timer,
         'settings/impostorRounds': rounds,
+        'settings/impostorMode': incognito ? 'incognito' : 'classique',
         impostorGame: {
             status: 'WORD_REVEAL',
+            incognito: incognito,
             pair: pair,
             roles: roles,
             turnOrder: impShuffle(names),          // ordre de jeu indépendant des rôles
@@ -322,7 +326,10 @@ function impBuildHtml(mainArea, g, me, myRole, present, order, round, idx) {
 
     if (g.status === 'WORD_REVEAL') {
         let roleDesc, word;
-        if (myRole.role === 'impostor') {
+        if (g.incognito) {      // 🕶️ même message pour tous : personne ne sait s'il est l'Infiltré
+            roleDesc = "🕶️ <span class='text-cyan-300 font-black'>MODE INCOGNITO</span> : l'un de vous a reçu un mot <b>différent</b>… et ne le sait pas. C'est peut-être vous ! Écoutez bien les indices des autres.";
+            word = myRole.word;
+        } else if (myRole.role === 'impostor') {
             roleDesc = "Vous êtes l'<span class='text-red-400 font-black'>INFILTRÉ</span> ! Votre mot est proche de celui de l'équipage : bluffez pour rester à bord.";
             word = myRole.word;
         } else if (myRole.role === 'mrwhite') {
@@ -334,7 +341,7 @@ function impBuildHtml(mainArea, g, me, myRole, present, order, round, idx) {
         }
         const ready = !!(g.readyToWriting && g.readyToWriting[me]);
         mainArea.innerHTML = `
-            <h3 class="text-2xl font-black text-white mb-2">Votre Rôle Secret</h3>
+            <h3 class="text-2xl font-black text-white mb-2">${g.incognito ? 'Votre mot de passe' : 'Votre Rôle Secret'}</h3>
             <p class="text-sm text-slate-300 mb-6">${roleDesc}</p>
             <div class="p-6 bg-slate-900 border border-slate-700 rounded-2xl max-w-sm mx-auto mb-6 shadow-xl">
                 <span class="text-xs text-slate-400 uppercase font-mono block mb-1">Votre mot secret :</span>
@@ -435,7 +442,7 @@ function impBuildHtml(mainArea, g, me, myRole, present, order, round, idx) {
         const reste = `<span id="imp-guess-left" style="font-family:monospace;font-weight:800;color:#fbbf24">${IMP_GUESS_SECONDS} s</span>`;
         if (q.name === me) {
             mainArea.innerHTML = `
-                <h3 style="font-size:1.7rem;font-weight:900;color:#f87171;margin-bottom:.4rem">🚨 Vous êtes démasqué !</h3>
+                <h3 style="font-size:1.7rem;font-weight:900;color:#f87171;margin-bottom:.4rem">${g.incognito ? '🕶️ Surprise : vous étiez l’Infiltré !' : '🚨 Vous êtes démasqué !'}</h3>
                 <p style="color:#e2e8f0;margin-bottom:1rem">Dernière chance avant le sas : devinez le <b>mot de l'équipage</b> et vous vous échappez. ${reste}</p>
                 ${q.sent ? '<div style="color:#94a3b8"><i class="fa-solid fa-hourglass-half"></i> Proposition envoyée...</div>' : `
                 <div style="display:flex;gap:.5rem;max-width:26rem;margin:0 auto">

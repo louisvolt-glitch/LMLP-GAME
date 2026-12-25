@@ -1167,6 +1167,13 @@ window.rejoindreSalonFirebase = function(codeSalon, callbackMiseAJour) {
         <span class="text-slate-300 text-[11px]">Tours d'indices (1-5) :</span>
         <input type="number" id="setting-impostor-rounds" min="1" max="5" value="2" oninput="updateHostSettings()" class="w-full bg-black/50 border border-cyan-500/40 text-cyan-300 px-2 py-1 text-xs mt-0.5">
     </div>
+    <div>
+        <span class="text-slate-300 text-[11px]">Mode de jeu :</span>
+        <select id="setting-impostor-mode" onchange="updateHostSettings()" class="w-full bg-black/50 border border-cyan-500/40 text-cyan-300 px-2 py-1 text-xs mt-0.5">
+            <option value="classique">Classique : l’Infiltré sait qui il est</option>
+            <option value="incognito">🕶️ Incognito : personne ne sait qui est l’Infiltré</option>
+        </select>
+    </div>
     <div class="text-[10px] text-slate-500">Temps par indice : réglez le curseur ci-dessus (10 à 90 s).</div>
 </div>
 
@@ -2066,7 +2073,7 @@ if (mode === 'codenames') {
     		displayEl.innerText = `${Math.floor(timer / 60)}:${String(timer % 60).padStart(2, '0')} | ${s.anomalyStages || 8} sorties | ${themeNames[s.anomalyTheme] || 'Métro'}`;
     		if (catDisplayEl) { catDisplayEl.innerHTML = ''; catDisplayEl.classList.add('hidden'); }
 	    } else if (mode === 'impostor') {
-    		displayEl.innerText = `${timer}s/indice | ${s.impostorRounds || 2} tours`;
+    		displayEl.innerText = `${timer}s/indice | ${s.impostorRounds || 2} tours${s.impostorMode === 'incognito' ? ' | 🕶️ Incognito' : ''}`;
     		if (catDisplayEl) { catDisplayEl.innerHTML = ''; catDisplayEl.classList.add('hidden'); }
             } else if (mode === 'missive') {
                 displayEl.innerText = `${timer}s/tour | ${s.msGoal || 3} sceaux pour gagner`;
@@ -2483,6 +2490,7 @@ function showScreen(id) {
 		const bacCategories = document.getElementById('setting-petitsbac-categories')?.value || 5;
 
 		const impostorRounds = document.getElementById('setting-impostor-rounds')?.value || 2;
+		const impostorMode = document.getElementById('setting-impostor-mode')?.value || 'classique';
 
 		const anomalyStages = document.getElementById('setting-anomaly-stages')?.value || 8;
 		const anomalyTheme = document.getElementById('setting-anomaly-theme')?.value || 'metro';
@@ -2517,6 +2525,7 @@ function showScreen(id) {
 			bacRounds: bacRounds,
 			bacCategories: bacCategories,
 			impostorRounds: impostorRounds,
+			impostorMode: impostorMode,
 			anomalyStages: anomalyStages,
 			anomalyTheme: anomalyTheme,
 			manchesRounds: manchesRounds,
@@ -2614,7 +2623,8 @@ const protocolData = {
         rules: [
             "Un mot de passe est transmis à l'équipage. L'Infiltré reçoit un mot proche.",
             "Donnez un mot-indice prouvant que vous connaissez le mot.",
-            "Éjectez l'Infiltré par le sas ou, si c'est vous, bluffez pour rester à bord."
+            "Éjectez l'Infiltré par le sas ou, si c'est vous, bluffez pour rester à bord.",
+            "🕶️ Option Incognito : personne ne sait qui est l'Infiltré, pas même lui !"
         ],
         players: "3 - 8 JOUEURS",
         duration: "15-25 MIN",
