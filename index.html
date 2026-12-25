@@ -352,7 +352,7 @@ window.rejoindreSalonFirebase = function(codeSalon, callbackMiseAJour) {
         if (!window._ecouteConnexion) {
             window._ecouteConnexion = true;
             // à chaque reconnexion (réveil du téléphone), on réarme la présence et on efface « en veille »
-            onValue(ref(db, '.info/connected'), s => { if (s.val() === true && window._rearmerPresence) window._rearmerPresence(); });
+            onValue(ref(db, '.info/connected'), s => { window._fbConnecte = s.val() === true; if (s.val() === true && window._rearmerPresence) window._rearmerPresence(); });
         }
         window._joinedRoom = codeSalon;
         window._lastMyPlayer = null;
@@ -367,6 +367,14 @@ window.rejoindreSalonFirebase = function(codeSalon, callbackMiseAJour) {
                 // Si on a déjà été vu dans le salon mais qu'on n'y est plus, on se réinscrit.
                 if (window.myPlayerKey && window._joinedRoom === codeSalon) {
                     const mine = data.players && data.players[window.myPlayerKey];
+                    if (mine && mine.pid && window.monPid && mine.pid !== window.monPid) {      // même joueur reconnecté sur une autre page
+                        if (typeof sysPageRetiree === 'function') sysPageRetiree(codeSalon, 'remplace');
+                        return;
+                    }
+                    if (!mine && window.monPid && data.exclus && data.exclus[window.monPid]) {      // retiré par l'hôte
+                        if (typeof sysPageRetiree === 'function') sysPageRetiree(codeSalon, 'exclu');
+                        return;
+                    }
                     if (mine) {
                         window._lastMyPlayer = mine;
                     } else if (window._lastMyPlayer && !window._rejoiningSelf) {
@@ -378,6 +386,7 @@ window.rejoindreSalonFirebase = function(codeSalon, callbackMiseAJour) {
                             avatar: last.avatar || state.avatar,
                             isBot: false,
                             cid: window.monCid || '',
+                            pid: window.monPid || '',
                              isHost: !!last.isHost || others.length === 0,
                             score: last.score || 0,
                             isReady: false
@@ -1879,7 +1888,8 @@ function updatePlayerProfile() {
                         isBot: false,
                         score: 0,
                         isReady: false,
-                        cid: window.monCid || ''
+                        cid: window.monCid || '',
+                        pid: window.monPid || ''
                     }
                 },
                 selectedMode: '',
@@ -1918,8 +1928,15 @@ function joinRoom() {
                 const players = dataSalon.players || {};
                 const playerCount = Object.keys(players).length;
 
+                // Pseudo déjà dans le salon sur une autre page (QR scanné avec un autre navigateur, page fermée…) :
+                // on propose de reprendre sa place plutôt que de créer un doublon qui resterait « en veille »
+                let reprise = false;
+                const dejaLa = players[state.username];
+                if (dejaLa && !dejaLa.isBot && dejaLa.cid !== window.monCid) {
+                    reprise = confirm('« ' + state.username + ' » est déjà dans ce salon' + (dejaLa.absent ? ' (en veille)' : '') + '.\n\nEst-ce vous ? OK : reprendre votre place.\nAnnuler : rejoindre avec un autre pseudo.');
+                }
                 // Pseudo déjà porté par un autre joueur de ce salon : on ajoute un numéro
-                if (typeof pseudoLibre === 'function') {
+                if (!reprise && typeof pseudoLibre === 'function') {
                     const libre = pseudoLibre(state.username, players, window.monCid, dataSalon.spectateurs);
                     if (libre !== state.username) {
                         showToast("Le pseudo " + state.username + " est déjà pris : vous êtes " + libre + ".");
@@ -1928,8 +1945,9 @@ function joinRoom() {
                     }
                 }
 
-                // Limite portée à 8 joueurs max
-                if (playerCount >= 8 && !players[state.username]) {
+                // Limite portée à 8 joueurs max (les joueurs en veille depuis longtemps ne comptent pas)
+                const actifs = Object.values(players).filter(p => p && (!p.absent || Date.now() - p.absent < 60000)).length;
+                if (Math.min(playerCount, actifs) >= 8 && !players[state.username]) {
                     alert("Ce salon est complet (Maximum 8 opérateurs).");
                     return;
                 }
@@ -1945,7 +1963,8 @@ function joinRoom() {
                     isHost: existingEntry ? !!existingEntry.isHost : false,
                     score: existingEntry ? (existingEntry.score || 0) : 0,
                     isReady: false,
-                    cid: window.monCid || ''
+                    cid: window.monCid || '',
+                    pid: window.monPid || ''
                 };
                 // On n'écrit que sa propre fiche (écrire toute la liste pouvait effacer un joueur arrivé au même instant)
                 window.mettreAJourSalonFirebase(roomCode, { ['players/' + state.username]: players[state.username] });
@@ -2164,7 +2183,8 @@ function updateLobbyUI() {
 
             slotsHTML += `
                 <div class="border ${p.isReady ? 'border-emerald-500/60 bg-emerald-950/20' : 'border-amber-500/60 bg-amber-950/20'} p-1.5 flex flex-col justify-between text-center relative rounded-sm h-full">
-                    <div class="absolute top-1 right-1 text-[9px] ${p.isReady ? 'text-emerald-400' : 'text-amber-500'} font-bold z-20">${p.isReady ? '✓' : '✕'}</div>
+                    <div class="absolute top-1 right-1 text-[9px] ${p.isReady ? 'text-emerald-400' : 'text-amber-500'} font-bold z-20">${p.absent ? '💤' : p.isReady ? '✓' : '✕'}</div>
+                    ${(window.isHost && !p.isBot && p.name !== window.myPlayerKey) ? `<button data-name="${String(p.name).replace(/&/g, '&amp;').replace(/"/g, '&quot;')}" onclick="retirerJoueur(this.dataset.name)" title="Retirer ce joueur du salon" style="position:absolute;bottom:26px;right:4px;z-index:25;width:22px;height:22px;border-radius:6px;border:1px solid rgba(248,113,113,.7);background:rgba(69,10,10,.85);color:#fca5a5;font-size:12px;line-height:1;cursor:pointer">✖</button>` : ''}
 
 			                    ${isHostP ? '<div class="absolute top-1 left-1 text-[11px] text-yellow-400 z-20" title="Hôte"><i class="fa-solid fa-crown"></i></div>' : ''}
                     ${(window.isHost && !isHostP && !p.isBot && p.name !== window.myPlayerKey) ? `<button data-name="${String(p.name).replace(/&/g, '&amp;').replace(/"/g, '&quot;')}" onclick="transferHost(this.dataset.name)" title="Donner le rôle d'Hôte" class="absolute top-1 left-1 z-30 px-1 py-0.5 text-[9px] bg-yellow-500/20 border border-yellow-500/60 text-yellow-300 hover:bg-yellow-500 hover:text-black rounded cursor-pointer"><i class="fa-solid fa-crown"></i></button>` : ''}

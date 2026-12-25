@@ -48,6 +48,9 @@ const sysMonCid = (function() {
     } catch (e) { return 'tmp' + Math.random().toString(36).slice(2, 10); }
 })();
 if (SYS_NAVIGATEUR) window.monCid = sysMonCid;
+// Identifiant de CETTE page (change à chaque ouverture) : si le même joueur revient sur une autre page,
+// l'ancienne page sait qu'elle a été remplacée et se retire au lieu de bloquer le salon.
+window.monPid = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 
 // Firebase interdit . # $ [ ] / dans une clé : on les retire, ainsi que les caractères invisibles
 function nettoyerPseudo(raw) {
@@ -118,6 +121,52 @@ function quitterSalon() {
     } else fin();
 }
 
+// ============================ 2 bis) PAGES FANTÔMES ============================
+// Dans le salon d'attente, une page cachée (on a changé d'application, scanné le QR avec un autre navigateur…)
+// passe tout de suite « en veille » : elle ne bloque plus le lancement. Elle se réveille en redevenant visible.
+document.addEventListener('visibilitychange', () => {
+    const code = window._joinedRoom, me = window.myPlayerKey, d = window.currentRoom;
+    if (!code || !me || window.estTele || window.estSpectateur || !window.update || !window.ref || !d || !d.players || !d.players[me]) return;
+    const moi = window.ref(window.db, 'salons/' + code + '/players/' + me);
+    if (document.visibilityState === 'hidden') { if (d.status !== 'IN_GAME' && !d.players[me].isHost) window.update(moi, { absent: Date.now() }).catch(() => {}); }      // l'hôte garde son rôle s'il change d'application
+    else if (d.players[me].absent) window.update(moi, { absent: null }).catch(() => {});
+});
+// Ma propre fiche dit « en veille » alors que je suis là et connecté (ancienne page qui s'est coupée) : je corrige
+let sysReveilVu = 0;
+function sysCorrigerVeille(data, code) {
+    const me = window.myPlayerKey, p = data.players && data.players[me];
+    if (!p || !p.absent || window.estTele || document.visibilityState !== 'visible' || window._fbConnecte === false) return;
+    if (p.pid && window.monPid && p.pid !== window.monPid) return;
+    if (Date.now() - sysReveilVu < 4000) return; sysReveilVu = Date.now();
+    window.update(window.ref(window.db, 'salons/' + code + '/players/' + me), { absent: null }).catch(() => {});
+}
+// Cette page a été remplacée (même joueur reconnecté ailleurs) ou retirée par l'hôte : elle quitte le salon sans rien effacer
+function sysPageRetiree(code, raison) {
+    if (window._pageRetiree) return; window._pageRetiree = true;
+    window._joinedRoom = null; window._lastMyPlayer = null;
+    try { window.onDisconnect(window.ref(window.db, 'salons/' + code + '/players/' + window.myPlayerKey)).cancel(); } catch (e) {}
+    try { sessionEffacer(); } catch (e) {}
+    const ov = document.createElement('div');
+    ov.style.cssText = 'position:fixed;inset:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;padding:24px;background:rgba(2,6,23,.96);color:#e2e8f0;font-family:system-ui,sans-serif;text-align:center';
+    ov.innerHTML = `<div style="max-width:420px"><div style="font-size:64px">${raison === 'exclu' ? '🚪' : '📱'}</div>
+        <h2 style="font-size:24px;font-weight:900;color:#a5f3fc;margin:10px 0">${raison === 'exclu' ? 'L’hôte vous a retiré du salon' : 'Vous êtes connecté sur une autre page'}</h2>
+        <p style="color:#94a3b8;margin-bottom:20px">${raison === 'exclu' ? 'Vous pouvez rejoindre de nouveau avec le code du salon.' : 'Votre place dans le salon a été reprise sur un autre appareil ou un autre onglet. Cette page-ci est maintenant inactive.'}</p>
+        <button onclick="location.reload()" style="padding:14px 28px;border-radius:14px;border:none;background:#0891b2;color:#fff;font-weight:800;font-size:16px">Retour à l’accueil</button></div>`;
+    document.body.appendChild(ov);
+}
+window.sysPageRetiree = sysPageRetiree;
+// L'hôte retire un joueur (page fantôme, joueur parti…)
+window.retirerJoueur = function (nom) {
+    const code = window.currentCodeSalon, d = window.currentRoom;
+    if (!window.isHost || !code || !d || !d.players || !d.players[nom] || nom === window.myPlayerKey) return;
+    if (!confirm('Retirer « ' + nom + ' » du salon ?')) return;
+    const p = d.players[nom], upd = { ['players/' + nom]: null };
+    if (p.pid) upd['exclus/' + p.pid] = Date.now();
+    window.update(window.ref(window.db, 'salons/' + code), upd)
+        .then(() => { if (typeof showToast === 'function') showToast(nom + ' a été retiré du salon.'); })
+        .catch(err => console.error('Retrait impossible :', err));
+};
+
 // ============================ 3) NETTOYAGE DES SALONS ============================
 // Un téléphone qui se met en veille ne ferme plus le salon : le joueur est seulement marqué « en veille » (absent).
 //  - dans le salon d'attente, l'hôte retire les joueurs en veille depuis plus de 15 minutes ;
@@ -169,7 +218,7 @@ function salonDisparu(code) {
     sysArme = null;
     window.set(window.ref(window.db, 'salons/' + code), {
         host: window.myPlayerKey, status: 'LOBBY', selectedMode: state.selectedMode || '', createdAt: Date.now(),
-        players: { [window.myPlayerKey]: { name: window.myPlayerKey, avatar: state.avatar, isHost: true, isBot: false, score: 0, isReady: false, cid: window.monCid } }
+        players: { [window.myPlayerKey]: { name: window.myPlayerKey, avatar: state.avatar, isHost: true, isBot: false, score: 0, isReady: false, cid: window.monCid, pid: window.monPid } }
     }).then(() => { if (typeof showToast === 'function') showToast('Salon ' + code + ' rétabli.'); })
       .catch(err => console.error('Salon non rétabli :', err))
       .finally(() => { setTimeout(() => { window._retablit = false; }, 2000); });
@@ -704,7 +753,7 @@ function sysPromouvoirSpectateur(data, code) {
     const moi = window.myPlayerKey;
     const ov = document.getElementById('sys-spectateur'); if (ov) ov.remove();
     window.update(window.ref(window.db, 'salons/' + code), {
-        ['players/' + moi]: { name: moi, avatar: state.avatar, isBot: false, isHost: false, score: 0, isReady: false, cid: window.monCid || '' },
+        ['players/' + moi]: { name: moi, avatar: state.avatar, isBot: false, isHost: false, score: 0, isReady: false, cid: window.monCid || '', pid: window.monPid },
         ['spectateurs/' + moi]: null
     }).then(() => { if (typeof showToast === 'function') showToast('Vous rejoignez les joueurs du salon.'); })
       .catch(err => console.error('Spectateur :', err));
@@ -785,6 +834,7 @@ function systemeSurSalon(data, code, prevStatus) {
         if (data.selectedMode) sysCharger(data.selectedMode);      // les données du jeu choisi se chargent dès le salon
         sysNettoyage(data, code);
         sysGarderEcran();
+        sysCorrigerVeille(data, code);
         if (typeof window.tvTelephone === 'function') window.tvTelephone(data);      // tele.js : sons et « Regardez la télé »
         soireeSuivre(data, code, prevStatus);
         sysBoutons();
