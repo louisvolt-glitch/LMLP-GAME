@@ -951,7 +951,7 @@ if (typeof window !== 'undefined') {
         window.msData = data;
         // écran simplifié sur téléphone, ou partout quand une télé affiche la table
         msUI.tele = !!(data.teles && Object.keys(data.teles).length);
-        const layout = (msUI.tele || window.innerWidth < 900) ? 'tel' : 'table';
+        const layout = (msUI.tele || (window.innerWidth < 900 || Math.min(window.innerWidth, window.innerHeight) < 600)) ? 'tel' : 'table';
         if (layout !== msUI.layout) { msUI.layout = layout; msUI.sig = ''; const old = document.getElementById('ms-root'); if (old) old.remove(); }
         try {
             if (!window.msTicker) window.msTicker = setInterval(() => { msTick(); msHostTick(); }, 1000);

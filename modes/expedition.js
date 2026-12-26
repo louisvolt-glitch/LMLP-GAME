@@ -624,7 +624,16 @@ function exStyle() {
     .ext-sac .c{text-align:right;font:800 15px ui-monospace,monospace;color:#fcd34d}
     .ext-regle{display:flex;gap:9px;align-items:center;padding:9px 12px;border-radius:12px;background:rgba(46,16,101,.45);border:1px solid rgba(167,139,250,.45);font-size:13px;color:#ddd6fe;line-height:1.35}
     .ext-regle .i{font-size:22px}.ext-regle b{color:#fff}
-    .ext-obj{display:flex;gap:6px;flex-wrap:wrap;align-items:center}.ext-obj .ex-obj{position:static;width:auto;height:auto;min-width:52px;padding:8px 10px;font-size:22px}
+    .ext-obj{display:flex;gap:6px;flex-wrap:wrap;align-items:stretch}
+    .ext-o{position:relative;display:flex;flex-direction:column;align-items:center;gap:2px;min-width:74px;padding:7px 8px 6px;border-radius:12px;border:1px solid #475569;background:#0f172a;color:#cbd5e1;font-family:inherit;cursor:pointer}
+    .ext-o .i{font-size:24px;line-height:1}.ext-o .n{font-size:10.5px;font-weight:700;max-width:84px;text-align:center;line-height:1.15}
+    .ext-o small{position:absolute;top:3px;right:5px;font:800 10px ui-monospace,monospace;color:#94a3b8}.ext-o em{font-style:normal;font-size:9px;color:#64748b;letter-spacing:.06em}
+    .ext-o.ok{border-color:#22d3ee;box-shadow:0 0 10px -2px #22d3ee;color:#e0f2fe}.ext-o.arme{border-color:#fb7185;color:#fecdd3}.ext-o.sel{background:#164e63}
+    .ext-aide{padding:10px 12px;border-radius:12px;border:1px solid #22d3ee;background:rgba(8,47,73,.6);font-size:13px;line-height:1.4;color:#e2e8f0}
+    .ext-aide b{display:block;font-size:15px;margin-bottom:3px;color:#fff}.ext-aide .b{display:flex;gap:8px;margin-top:9px;align-items:center;flex-wrap:wrap}
+    .ext-go{flex:1;padding:12px;border-radius:10px;border:0;background:#0891b2;color:#fff;font-weight:900;font-size:15px;font-family:inherit}
+    .ext-x{padding:12px 14px;border-radius:10px;border:1px solid #475569;background:#1e293b;color:#e2e8f0;font-weight:700;font-family:inherit}
+    .ext-note{flex:1;font-size:12px;color:#94a3b8}
     .ext-eq{display:flex;flex-wrap:wrap;gap:5px}
     .ext-eq span{display:flex;align-items:center;gap:5px;padding:4px 9px;border-radius:999px;background:rgba(15,23,42,.8);border:1px solid #334155;font-size:12px}
     .ext-eq span.out{opacity:.55}
@@ -916,7 +925,7 @@ function exConstruire(g) {
     exImagesBoutons();
     exAideInit();
     exAjuster();
-    if (!exC.redim) { exC.redim = true; window.addEventListener('resize', exAjuster); }
+    if (!exC.redim) { exC.redim = true; window.addEventListener('resize', () => { exAjuster(); if (exC.data && document.getElementById('ex-root')) window.renderExpeditionScreen(exC.data); }); }
     exMedias3D();
 }
 // sur PC : tout tient dans l'écran
@@ -1136,7 +1145,7 @@ function exMaj(data, g, force) {
                 o.drone > 0 ? `<button class="ex-obj${choixOk && !g.drone ? ' actif' : ''}" ${choixOk && !g.drone ? '' : 'disabled'} onclick="exDrone()" title="${EX_OBJETS.drone.n} : ${EX_OBJETS.drone.d}">🛸<small>×${o.drone}</small></button>` : '']
                 .concat(['extincteur', 'scellant', 'combinaison', 'leurre', 'bouclier', 'foreuse', 'lunette'].map(k => o[k] > 0 ? `<span class="ex-obj passif" title="${EX_OBJETS[k].n} : ${EX_OBJETS[k].d}">${EX_OBJETS[k].i}<small>×${o[k]}</small></span>` : '')).join('');
             const txt = `<b>🔒 Mon coffre : ${E.coffre[me] || 0} 💎${(g.reliques || {})[me] ? ' · 🗿×' + g.reliques[me] : ''}</b>${arme ? '<span style="color:#fda4af">🪝 Grappin armé : continuez pour voler celui qui rentre.</span>' : (g.balise || {})[me] ? '<span style="color:#fda4af">📍 Balise armée : vous rentrez et raflez le sol.</span>' : boutons ? 'Vos objets sont sur votre carte : cliquez pour les utiliser, survolez pour l’aide.' : 'Les coffres des autres restent secrets.'}${scan ? `<div class="ex-scan" style="color:${scan.ok ? '#86efac' : '#fca5a5'}">📡 ${exEsc(scan.txt)}</div>` : ''}`;
-            exC.telMoi = { boutons: boutons, scan: scan, arme: arme, balise: !!(g.balise || {})[me] };
+            exC.telMoi = { o: o, choixOk: choixOk, scan: scan, arme: arme, balise: !!(g.balise || {})[me], drone: !!g.drone, cle: cleScan };
             const h = `<div id="ex-mon-objet"></div><div class="txt">${txt}</div>`;
             // le modèle 3D du sac/coffre est dans #ex-mon-objet : on ne reconstruit que le texte et les objets
             if (!document.getElementById('ex-mon-objet') || !mo.contains(document.getElementById('ex-mon-objet'))) { mo.innerHTML = h; mo._h = ''; exC.moiNom = ''; if (exC.moi) { try { exC.moi.detruire(); } catch (e) {} exC.moi = null; } }
@@ -1147,11 +1156,32 @@ function exMaj(data, g, force) {
     exMediasMaj(g, E, clePhase, nouvellePhase);
     exC.clePhase = clePhase;
 }
+// objets sur téléphone : icône + nom ; un premier appui explique l'objet, puis « Utiliser » le déclenche
+function exTelObjets(M) {
+    const o = M.o, ordre = ['scanner', 'grappin', 'balise', 'drone', 'extincteur', 'scellant', 'combinaison', 'leurre', 'bouclier', 'foreuse', 'lunette'];
+    const dispo = k => k === 'scanner' ? M.choixOk && !M.scan : k === 'drone' ? M.choixOk && !M.drone : M.choixOk;
+    const liste = ordre.filter(k => o[k] > 0);
+    if (!liste.length) return '';
+    if (exC.telObjet && !(o[exC.telObjet] > 0)) exC.telObjet = '';
+    let h = `<div class="ext-obj">${liste.map(k => {
+        const O = EX_OBJETS[k], actif = !!EX_OBJETS_ACTIFS[k], arme = (k === 'grappin' && M.arme) || (k === 'balise' && M.balise);
+        return `<button class="ext-o${exC.telObjet === k ? ' sel' : ''}${actif && dispo(k) ? ' ok' : ''}${arme ? ' arme' : ''}" onclick="exTelObjet('${k}')"><span class="i">${O.i}</span><span class="n">${exEsc(O.n)}</span>${o[k] > 1 ? `<small>×${o[k]}</small>` : ''}${actif ? '' : '<em>auto</em>'}</button>`; }).join('')}</div>`;
+    const k = exC.telObjet;
+    if (k) {
+        const O = EX_OBJETS[k], actif = !!EX_OBJETS_ACTIFS[k], arme = (k === 'grappin' && M.arme) || (k === 'balise' && M.balise);
+        const bouton = !actif ? '' : arme ? '<span class="ext-note">✅ Déjà armé pour ce choix</span>'
+            : dispo(k) ? `<button class="ext-go" onclick="exTelUtiliser('${k}')">Utiliser ${O.i}</button>` : '<span class="ext-note">Utilisable seulement pendant le choix, quand tu es dans l’épave</span>';
+        h += `<div class="ext-aide"><b>${O.i} ${exEsc(O.n)}</b><div>${exEsc(O.d)}</div><div class="b">${bouton}<button class="ext-x" onclick="exTelObjet('')">Fermer</button></div></div>`;
+    }
+    return h;
+}
+window.exTelObjet = function (k) { exC.telObjet = exC.telObjet === k ? '' : k; if (exC.data) window.renderExpeditionScreen(exC.data); };
+window.exTelUtiliser = function (k) { exC.telObjet = ''; const f = window[EX_OBJETS_ACTIFS[k]]; if (typeof f === 'function') f(); if (exC.data) window.renderExpeditionScreen(exC.data); };
 // ---- téléphone : mon sac, la règle de l'épave en une phrase, qui est encore à bord ; les gros boutons restent dessous
 function exTelMaj(data, g, E, me) {
     const root = document.getElementById('ex-root'), el = document.getElementById('ex-tel');
     if (!root || !el) return;
-    const tel = window.innerWidth < 900 && !document.documentElement.classList.contains('tele-appli');
+    const tel = (window.innerWidth < 900 || Math.min(window.innerWidth, window.innerHeight) < 600) && !document.documentElement.classList.contains('tele-appli');
     const tele = !!(data && data.teles && Object.keys(data.teles).length);
     root.classList.toggle('ex-tel', tel); root.classList.toggle('ex-tele', tel && tele);
     if (!tel) { exHTML(el, ''); return; }
@@ -1161,7 +1191,7 @@ function exTelMaj(data, g, E, me) {
     if (joueur) h += `<div class="ext-sac"><div><div class="l">${aBord ? '🎒 Mon sac (en jeu)' : '🚀 À l’abri au vaisseau'}</div><div class="g">${aBord ? (E.sac[me] || 0) + ' 💎' : '—'}</div></div>
         <div class="c"><div class="l">🔒 Coffre</div>${E.coffre[me] || 0} 💎${(g.reliques || {})[me] ? ' · 🗿×' + g.reliques[me] : ''}</div></div>`;
     if (Ef.t) h += `<div class="ext-regle"><span class="i">${Ef.i}</span><span><b>${exEsc(Ef.t)}</b> : ${exEsc(Ef.d)}</span></div>`;
-    if (joueur && M.boutons) h += `<div class="ext-obj">${M.boutons}</div>`;
+    if (joueur && M.o) h += exTelObjets(M);
     if (M.arme) h += `<div class="ext-regle" style="border-color:#fb7185;background:rgba(76,5,25,.45)">🪝 Grappin armé : continue pour voler celui qui rentre.</div>`;
     else if (M.balise) h += `<div class="ext-regle" style="border-color:#fb7185;background:rgba(76,5,25,.45)">📍 Balise armée : tu rentres et rafles le sol.</div>`;
     if (M.scan) h += `<div class="ext-regle" style="color:${M.scan.ok ? '#86efac' : '#fca5a5'}">📡 ${exEsc(M.scan.txt)}</div>`;

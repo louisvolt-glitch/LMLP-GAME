@@ -1744,6 +1744,32 @@ function magPhaseText(s) {
     if (s.phase === 'BUY') return `${cur} : acheter ou mettre aux enchères ?`;
     return s.again ? `${cur} rejoue (double)` : `${cur} gère ses biens`;
 }
+// Télé : la colonne « Actions » n'y est pas, donc enchères, échanges et dettes s'affichent au centre du plateau
+function magTvInfo(s) {
+    if (!document.body.classList.contains('tv-direct')) return '';
+    const box = (col, html) => `<div style="margin-top:7px;width:100%;box-sizing:border-box;padding:6px 9px;border-radius:10px;border:1px solid ${col};background:rgba(2,6,23,.88);font-size:11px;line-height:1.35;color:#e2e8f0;text-align:center">${html}</div>`;
+    let h = '';
+    if (s.auction) {
+        const a = s.auction, c = MAG_SPACES[a.sp];
+        h += box('#fbbf24', `<div style="font-size:9.5px;font-weight:800;letter-spacing:.14em;color:#fcd34d">🔨 ENCHÈRES · ${magEsc(c.n)} (valeur ${c.p} cr)</div>
+            <div style="font-size:17px;font-weight:900;font-family:monospace;color:#6ee7b7;margin:2px 0">${a.bid} cr</div>
+            <div>${a.by ? 'Meilleure offre : <b style="color:' + magColor(s, a.by) + '">' + magEsc(a.by) + '</b>' : 'Aucune offre pour l\'instant'}</div>
+            <div style="color:#94a3b8">À <b style="color:${magColor(s, a.act[a.i])}">${magEsc(a.act[a.i])}</b> de miser · en lice : ${a.act.map(magEsc).join(', ')}</div>`);
+    }
+    if (s.trade) {
+        const t = s.trade;
+        h += box('#a78bfa', `<div style="font-size:9.5px;font-weight:800;letter-spacing:.14em;color:#c4b5fd">🤝 ${t.c ? 'CONTRE-PROPOSITION' : 'PROPOSITION D\'ÉCHANGE'}</div>
+            <div><b style="color:${magColor(s, t.from)}">${magEsc(t.from)}</b> → <b style="color:${magColor(s, t.to)}">${magEsc(t.to)}</b></div>
+            <div>Donne : <b>${magSideDesc(t.give)}</b></div><div>Demande : <b>${magSideDesc(t.get)}</b></div>
+            <div style="color:#94a3b8">En attente de la réponse de ${magEsc(t.to)}…</div>`);
+    }
+    if (s.debts.length) {
+        const d = s.debts[0], p = s.players[d.who];
+        h += box('#f87171', `<div style="font-size:9.5px;font-weight:800;letter-spacing:.14em;color:#fca5a5">💸 DETTE</div>
+            <div><b style="color:${magColor(s, d.who)}">${magEsc(d.who)}</b> doit ${d.amt} cr ${d.to ? 'à ' + magEsc(d.to) : 'à la banque'}${p ? ' · il lui manque ' + Math.max(0, d.amt - p.cash) + ' cr' : ''}</div>`);
+    }
+    return h;
+}
 function magRenderCenter(s) {
     const el = document.getElementById('mag-center');
     if (!el) return;
@@ -1775,7 +1801,7 @@ function magRenderCenter(s) {
             ${regle ? `<div style="font:700 11px Arial,sans-serif;color:#e0f7ff;padding:5px 12px;border:1px solid rgba(103,232,249,.5);border-radius:10px;background:rgba(8,47,73,.4)">${magEsc(regle)}</div>` : ''}
             <div style="display:flex;align-items:center;gap:7px;margin-top:7px" class="${rolled && s.rollSeq > 0 ? 'mag-shake' : ''}"><span style="font:900 13px Arial,sans-serif;color:${magColor(s, cur)};max-width:80px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${magEsc(cur)}</span><span style="display:flex;gap:4px;transform:scale(.8)">${magDie(s.dice[0])}${magDie(s.dice[1])}</span><span id="mag-timer" style="font:700 13px ui-monospace,monospace;color:#fbbf24">${tempsRestant}</span></div>
             <div style="font-size:10.5px;color:#cbd5e1;max-width:90%;line-height:1.25">${magEsc(magPhaseText(s))}</div>
-            ${carteHtml}</div>`;
+            ${carteHtml}${magTvInfo(s)}</div>`;
         return;
     }
     el.innerHTML = `<div id="mag-center-in" style="width:250px;display:flex;flex-direction:column;align-items:center;zoom:${magUI.cz || 1}">
@@ -1784,7 +1810,7 @@ function magRenderCenter(s) {
         <div style="display:flex;gap:8px;margin:6px 0" class="${rolled && s.rollSeq > 0 ? 'mag-shake' : ''}">${magDie(s.dice[0])}${magDie(s.dice[1])}</div>
         <div style="font-size:11px;color:#e2e8f0;max-width:86%;line-height:1.25">${magEsc(magPhaseText(s))}</div>
         <div id="mag-timer" style="font-family:monospace;font-size:15px;font-weight:bold;color:#fbbf24;margin-top:3px">${tempsRestant}</div>
-        ${carteHtml}</div>`;
+        ${carteHtml}${magTvInfo(s)}</div>`;
 }
 // ----- Cartes : piles (dos commun) et carte tirée montrée à tous -----
 const MAG_CARD_DIR = './magnat-visuel/cartes/';
@@ -2002,7 +2028,7 @@ function magTradeFormHtml(s, me) {
     };
     const card = (has, on, act) => has > 0 ? ` <button data-act="${act}" class="px-2 py-1 rounded-lg text-[11px] cursor-pointer border ${on ? 'bg-emerald-700 border-emerald-300 text-white' : 'bg-slate-900 border-slate-600 text-slate-200'}">🎫 Sauf-conduit</button>` : '';
     const cash = (id, v, max) => `<input id="${id}" type="number" min="0" max="${max}" value="${magEsc(v)}" placeholder="0" class="w-24 bg-slate-950 border border-slate-600 rounded-lg px-2 py-1 text-white text-xs font-mono"> <span class="text-[11px] text-slate-400">cr (max ${max})</span>`;
-    return `<div class="p-3 rounded-xl border border-amber-400/50 bg-slate-900/90 space-y-2">
+    return `<div class="mag-trform p-3 rounded-xl border border-amber-400/50 bg-slate-900/90 space-y-2">
         <div class="flex justify-between items-center"><span class="text-xs font-bold text-amber-300">${contre ? '↩️ Votre contre-proposition' : '🤝 Proposer un échange'}</span>${magBtn('✕', 'data-act="trclose"')}</div>
         <div class="text-[11px] text-slate-300">Avec : <select id="mag-tr-to" class="bg-slate-950 border border-slate-600 rounded-lg px-2 py-1 text-white text-xs">${others.map(n => `<option value="${magEsc(n)}" ${n === tr.to ? 'selected' : ''}>${magEsc(n)}</option>`).join('')}</select></div>
         <div class="text-[11px] font-bold text-slate-200">Vous donnez</div>
@@ -2450,6 +2476,14 @@ body.tv-direct #mag-root{padding:12px}
 .mgt-act .text-slate-200{color:#e2e8f0}.mgt-act .text-slate-300{color:#cbd5e1}.mgt-act .text-slate-400{color:#94a3b8}.mgt-act .text-white{color:#fff}
 .mgt-act .font-black{font-weight:900}.mgt-act .uppercase{text-transform:uppercase}.mgt-act .font-mono{font-family:monospace}
 .mgt-act input{background:#020617;border:1px solid #475569;border-radius:10px;color:#fff}
+#mag-root.mag-tel .mgt-act>div.mag-trform{border-color:rgba(251,191,36,.6)}
+.mgt-act .mag-trform .flex.justify-between{flex-wrap:nowrap;justify-content:space-between}
+.mgt-act .mag-trform .flex.justify-between button{flex:0 0 auto;padding:6px 12px !important}
+.mgt-act .mag-trform .flex-wrap button{flex:0 1 auto;font-size:13px !important;padding:9px 11px !important;border-radius:10px !important;text-align:left}
+.mgt-act .mag-trform button[class*="bg-emerald-700"]{background:#047857;border-color:#6ee7b7;color:#fff}
+.mgt-act .mag-trform select{font-size:16px;padding:8px 10px;background:#020617;border:1px solid #475569;border-radius:10px;color:#fff;margin-left:6px}
+.mgt-act .mag-trform .font-bold{font-weight:800}.mgt-act .mag-trform .text-slate-500{color:#64748b}
+.mgt-act .mag-trform>button:last-child{width:100%;margin-top:4px}
 #mag-root.mag-tel #mag-actions-sec,#mag-root.mag-tel #mag-log-sec,#mag-root.mag-tel #mag-col-left{display:none}
 .mgt-act .mag-hint{display:none}
 .mgt-act>div:has(>.text-sm.text-slate-200:only-child){display:none}
@@ -2534,7 +2568,7 @@ function magBuildLayout() {
             const s = magCurrent(); if (s) magRender(s);
         }
     };
-    if (!window.magResizeBound) { window.magResizeBound = true; window.addEventListener('resize', magFit); }
+    if (!window.magResizeBound) { window.magResizeBound = true; window.addEventListener('resize', () => { magFit(); if (window.magData && document.getElementById('mag-root')) window.renderMagnatScreen(window.magData); }); }
     // Préchargement des images de cartes, pour un affichage immédiat au tirage
     if (!window.magPreloaded) {
         window.magPreloaded = ['a', 'b'].map(d => MAG_CARDS[d].map((c, i) => magCardImg(d, i))).flat()
@@ -2578,7 +2612,7 @@ if (typeof window !== 'undefined') {
         magUI.seenSess = sess; magUI.seenSeq = s.seq;
         window.magData = data;
         // téléphone : écran simplifié (le plateau reste accessible, ou affiché sur la télé)
-        const tel = window.innerWidth < 900 && !document.documentElement.classList.contains('tele-appli');
+        const tel = (window.innerWidth < 900 || Math.min(window.innerWidth, window.innerHeight) < 600) && !document.documentElement.classList.contains('tele-appli');
         const tele = !!(data.teles && Object.keys(data.teles).length);
         if (tel !== magUI.tel || tele !== magUI.tele) { magUI.tel = tel; magUI.tele = tele; magUI.sig = ''; }
         magPionMemoire(data);

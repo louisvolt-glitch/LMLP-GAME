@@ -148,7 +148,7 @@ function tvTic() {
     let urgence = false;
     document.querySelectorAll('[data-tv-fin]').forEach(el => {
         const fin = +el.getAttribute('data-tv-fin'), s = Math.max(0, Math.ceil((fin - Date.now()) / 1000));
-        const t = '⏱ ' + s + ' s'; if (el.textContent !== t) el.textContent = t;
+        const t = '⏱ ' + (s >= 100 ? Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0') : s + ' s'); if (el.textContent !== t) el.textContent = t;
         el.classList.toggle('tv-urgent', s <= 5);
         if (s > 0 && s <= 10 && !document.body.classList.contains('tv-direct')) tvSonUnique('tic:' + fin + ':' + s, () => tvTicTac(s));
         if (s > 0 && s <= 5 && el.offsetParent) urgence = true;
@@ -207,6 +207,7 @@ function tvReglages(d, m) {
     else if (m === 'geoguessr') R.push((S.geoRounds || 5) + ' capsules');
     else if (m === 'cine') R.push((S.cineRounds || 5) + ' bobines');
     else if (m === 'petitsbac') { R.push((S.bacRounds || 3) + ' signaux'); R.push((S.bacCategories || 5) + ' catégories par signal'); let c = null; try { c = S.bacChoix ? JSON.parse(S.bacChoix) : null; } catch (e) {} if (c && typeof window.bacChoixResume === 'function') { const r = window.bacChoixResume(c); R.push('📂 ' + r.nb + ' catégories possibles' + (r.perso ? ' (dont ' + r.perso + ' de l’hôte)' : '')); } }
+    else if (m === 'impostor' && S.impostorMode === 'espion') R.push('🕵️ Variante Espion : ' + (S.impostorMinutes || 6) + ' min de questions');
     else if (m === 'impostor') { R.push((S.impostorRounds || 2) + ' tours d’indices'); if (S.impostorMode === 'incognito') R.push('🕶️ Incognito : personne ne sait qui est l’Infiltré'); }
     else if (m === 'anomaly') { R.push((S.anomalyStages || 8) + ' sorties'); R.push(tvOpt('setting-anomaly-theme', S.anomalyTheme)); }
     else if (MANCHES[m]) R.push((S.manchesRounds || 6) + ' manches');
@@ -389,6 +390,7 @@ function tvEntete(icone, titre, sous, fin) {
 // ---------- L'Infiltré : les rôles et les mots restent secrets jusqu'au verdict ----------
 TV_VUES.impostor = function (d) {
     const g = d.impostorGame; if (!g) { tvGeneral(d); return; }
+    if (g.espion) { tvEspion(d, g); return; }
     const ordre = tvArr(g.turnOrder), R = g.currentRound || 1, max = g.maxRounds || 1, ecrit = g.writingData || {};
     const actif = ordre[g.currentTurnIndex || 0];
     const tableau = () => `<div class="tv-indices"><div class="tv-ind-ligne tv-ind-tete"><span></span>${Array.from({ length: max }, (_, k) => `<span>Tour ${k + 1}</span>`).join('')}</div>
@@ -411,6 +413,30 @@ TV_VUES.impostor = function (d) {
     tvScene(cle, () => `${tvEntete('🥷', 'L’INFILTRÉ', sous, fin)}<div id="tv-imp"></div>`);
     tvHTML(document.getElementById('tv-imp'), corps);
 };
+
+// ---------- L'Infiltré, variante Espion : le chrono des questions, qui commence, et les lieux possibles ----------
+function tvEspion(d, g) {
+    const ordre = tvArr(g.turnOrder), lieux = tvArr(g.lieux), lieu = (g.pair || {}).citizen || '';
+    const ic = l => ((typeof IMP_LIEUX !== 'undefined' && IMP_LIEUX.find(x => x.l === l)) || {}).i || '📍';
+    const grille = (montrer) => `<div class="tv-esp-lieux">${lieux.map(l => `<span class="${montrer && l === lieu ? 'bon' : ''}">${ic(l)} ${tvEsc(l)}</span>`).join('')}</div>`;
+    const prets = (o, txt) => `<div class="tv-prets">${tvJoueurs(d).map(p => `<span class="${(o || {})[p.name] ? 'ok' : ''}">${tvAvatar(d, p.name, 30)} ${tvEsc(p.name)} ${(o || {})[p.name] ? '✅' : txt}</span>`).join('')}</div>`;
+    let corps, sous, fin = 0;
+    if (g.status === 'WORD_REVEAL') { sous = '🤫 Chacun découvre le lieu et son rôle… sauf l’Espion';
+        corps = `<div class="tv-centre"><div class="tv-gros">🕵️</div><p>Regardez votre téléphone sans le montrer. L’un de vous est l’<b>Espion</b> : il ne connaît pas le lieu.</p>${prets(g.readyToWriting, '⏳')}</div>`; }
+    else if (g.status === 'DISCUSSION') { sous = '🎤 Questions à voix haute, à tour de rôle'; fin = g.questionsFin || 0;
+        corps = `<div class="tv-tour">${tvAvatar(d, g.premier, 80)}<div><div class="tv-sur">PREMIÈRE QUESTION</div><h1>${tvEsc(g.premier || '')}</h1><p>pose une question à quelqu’un. Celui qui répond pose la suivante.</p></div></div>
+            <div class="tv-sur" style="text-align:center;margin:10px 0 6px">LIEUX POSSIBLES</div>${grille(false)}${prets(g.readyToVote, '💬')}`; }
+    else if (g.status === 'VOTE') { sous = '🗳️ Qui est l’Espion ?'; corps = `${grille(false)}${prets(g.votes, '🤔')}`; }
+    else if (g.status === 'GUESS') { const q = g.guess || {}; sous = '🎯 Dernière chance de l’Espion'; fin = (q.at || Date.now()) + 30000;
+        corps = `<div class="tv-tour">${tvAvatar(d, q.name, 90)}<div><div class="tv-sur">DÉMASQUÉ !</div><h1>${tvEsc(q.name || '')}</h1><p>était l’Espion… s’il devine le lieu, il gagne quand même.</p></div></div>${grille(false)}`; }
+    else { const roles = g.roles || {}, ej = g.ejecte || {}; sous = '📋 Verdict';
+        corps = `<div class="tv-verdict">${tvEsc(g.winnerMessage || '')}</div>
+            <div class="tv-mots"><div><div class="tv-sur">LE LIEU</div><b>${ic(lieu)} ${tvEsc(lieu)}</b></div></div>
+            <div class="tv-roles">${ordre.map(n => { const r = roles[n] || {}; return `<div class="tv-role ${r.role || ''}">${tvAvatar(d, n, 56)}<b>${tvEsc(n)}</b><span>${r.role === 'impostor' ? '🕵️ Espion' : tvEsc(r.job || 'Agent')}</span>${n === ej.name && !ej.devine ? '<em>accusé</em>' : ''}</div>`; }).join('')}</div>`; }
+    const cle = 'esp:' + g.startedAt + ':' + g.status;
+    tvScene(cle, () => `${tvEntete('🕵️', 'L’INFILTRÉ · ESPION', sous, fin)}<div id="tv-imp"></div>`);
+    tvHTML(document.getElementById('tv-imp'), corps);
+}
 
 // ---------- Transmission codée (petit bac) ----------
 TV_VUES.petitsbac = function (d) {
@@ -1303,6 +1329,9 @@ function tvStyle() {
     #tele-root .tv-roles{display:flex;flex-wrap:wrap;justify-content:center;gap:14px}
     #tele-root .tv-role{width:170px;display:flex;flex-direction:column;align-items:center;gap:6px;padding:16px;border-radius:18px;background:#0b1222;border:1px solid #1e293b;font-size:16px}
     #tele-root .tv-role.impostor{border-color:#f87171;box-shadow:0 0 22px rgba(248,113,113,.3)}
+    #tele-root .tv-esp-lieux{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;max-width:1500px;margin:0 auto 14px}
+    #tele-root .tv-esp-lieux span{padding:10px 12px;border-radius:12px;border:1px solid rgba(148,163,184,.3);background:rgba(15,23,42,.8);font-size:1.05em;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    #tele-root .tv-esp-lieux span.bon{border-color:#fbbf24;background:rgba(120,53,15,.5);color:#fde68a}
     #tele-root .tv-role.mrwhite{border-color:#e2e8f0}
     #tele-root .tv-role em{color:#fbbf24;font-style:normal;font-weight:900}
     #tele-root .tv-lettre{font:900 220px/1 ui-monospace,monospace;color:#fde68a;text-shadow:0 0 50px rgba(253,230,138,.5);margin:10px 0}

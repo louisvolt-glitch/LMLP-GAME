@@ -218,7 +218,7 @@ if (typeof module !== 'undefined' && module.exports) {
 
 // ============================ 2) BOUCLE DE L'HÔTE ============================
 const bsHost = { startedAt: 0, state: null, done: {} };
-const bsUI = { seenSess: '', seenSeq: 0, sess: '', sig: '', fleet: [], sel: 0, v: false, hover: null, shown: '', arme: 'tir', sv: false, tel: false, vue: '', vueActeur: '' };
+const bsUI = { seenSess: '', seenSeq: 0, sess: '', sig: '', fleet: [], sel: 0, v: false, hover: null, shown: '', arme: 'tir', sv: false, tel: false, vue: '', vueActeur: '', tele: false, grilles: false };
 
 function bsEsc(v) {
     return String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -318,6 +318,15 @@ const BS_CSS = `
 .bs-tel .bs-wrap{container-type:normal;flex:none}.bs-tel .bs-wrap svg{width:100%;height:auto;max-width:520px;margin:0 auto}
 .bs-tel .bs-panel{flex:none;padding:6px;gap:10px}.bs-tel .bs-btn{font-size:15px;padding:12px 14px}
 .bs-tel .bs-fleet{font-size:12px}
+#bs-spect{display:flex;flex-direction:column;gap:10px;flex-shrink:0}
+.bs-spect #bs-main,.bs-spect #bs-banner{display:none}
+.bs-sp-t{text-align:center;font-weight:900;letter-spacing:.2em;color:#a5b4fc;font-size:13px}
+.bs-sp-j{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:14px;border:2px solid var(--c);background:rgba(9,20,36,.9)}
+.bs-sp-j .bs-av{--bs-acc:var(--c);width:44px;height:44px}.bs-sp-j .nm{flex:1;font-weight:900;font-size:17px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bs-sp-j .sc{font-weight:900;font-size:18px;color:#fca5a5}.bs-sp-j .tc{font-size:11px;color:#94a3b8;width:62px;text-align:right}
+.bs-sp-vs{text-align:center;color:#64748b;font-size:12px;margin:-4px 0}
+.bs-sp-q{text-align:center;padding:12px;border-radius:14px;background:rgba(15,23,42,.85);border:1px solid #334155;font-size:15px;line-height:1.5}
+.bs-sp-tv{text-align:center;color:#94a3b8;font-size:13px}
 #bs-vue{display:none;gap:6px;flex-shrink:0}.bs-tel #bs-vue.on{display:flex}
 #bs-vue button{flex:1;padding:11px 6px;border-radius:12px;border:1px solid #334155;background:#0f172a;color:#94a3b8;font-weight:800;font-size:14px}
 #bs-vue button.sel{background:#0e7490;border-color:#22d3ee;color:#fff}
@@ -434,7 +443,7 @@ function bsRender(s, force) {
     // téléphone : une seule grille à la fois (la mienne quand l'adversaire tire, la sienne quand c'est à moi)
     const tel = bsUI.tel, acteur0 = bsActor(s);
     if (acteur0 !== bsUI.vueActeur) { bsUI.vueActeur = acteur0; bsUI.vue = ''; }
-    const sig = JSON.stringify([s.seq, bsUI.fleet, bsUI.sel, bsUI.v, me, bsUI.arme, bsUI.sv, tel, bsUI.vue]);
+    const sig = JSON.stringify([s.seq, bsUI.fleet, bsUI.sel, bsUI.v, me, bsUI.arme, bsUI.sv, tel, bsUI.vue, bsUI.tele, bsUI.grilles]);
     if (!force && sig === bsUI.sig) return;
     bsUI.sig = sig;
     const over = s.status === 'FINISHED';
@@ -448,6 +457,24 @@ function bsRender(s, force) {
     if (root) root.classList.toggle('bs-tel', tel);
     const unique = tel && duelist && s.phase === 'BATTLE' && !over;      // une seule grille sur téléphone
     const vue = bsUI.vue || (actor === me ? 'b' : 'a');
+    // téléphone d'un joueur qui ne fait pas le duel : un écran simple (les grilles restent visibles sur demande)
+    const spect = tel && !duelist && !over;
+    if (root) root.classList.toggle('bs-spect', spect && !bsUI.grilles);
+    const spEl = document.getElementById('bs-spect');
+    if (spEl) {
+        spEl.style.display = spect ? '' : 'none';
+        if (spect) {
+            const [a, b] = s.duel, l = s.last;
+            const det = n => bsSunk(s.fleet[bsOther(s, n)], s.shots[n]).filter(Boolean).length;
+            const ligne = n => `<div class="bs-sp-j" style="--c:${bsColor(s.duel.indexOf(n))}">${bsAvatarHtml(n)}<span class="nm">${bsEsc(n)}</span><span class="sc">${det(n)}/5 ☠️</span><span class="tc">${bsHits(s.shots[n])} touches</span></div>`;
+            const quoi = s.phase === 'PLACE' ? `🛠️ Les amiraux placent leur flotte (${s.duel.filter(n => s.ready[n]).length}/2 prêts)`
+                : (l ? `${bsEsc(l.by)} ${l.arme === 'scan' ? '📡 scanne' : '→'} ${bsCoord(l.x, l.y)}${l.arme === 'scan' ? '' : ' : ' + (l.r === 'm' ? '💨 manqué' : l.r === 'h' ? '💥 touché !' : '☠️ ' + BS_SHIPS[l.k].n + ' détruit !')}<br>` : '') + `🎯 Au tour de <b>${bsEsc(actor)}</b>`;
+            spEl.innerHTML = `<div class="bs-sp-t">⚔️ DUEL EN COURS</div>${ligne(a)}<div class="bs-sp-vs">contre</div>${ligne(b)}
+                <div class="bs-sp-q">${quoi}</div>
+                ${bsUI.tele ? '<div class="bs-sp-tv">📺 Regarde la télé pour suivre les tirs</div>' : ''}
+                <button class="bs-btn" data-act="grilles">${bsUI.grilles ? '✕ Cacher les grilles' : '🗺️ Voir les grilles'}</button>`;
+        }
+    }
 
     // ----- bandeau -----
     const banner = document.getElementById('bs-banner');
@@ -610,6 +637,7 @@ function bsOnAct(d) {
     else if (d.act === 'arme') bsUI.arme = d.k;
     else if (d.act === 'armesens') bsUI.sv = !bsUI.sv;
     else if (d.act === 'vue') bsUI.vue = d.k;
+    else if (d.act === 'grilles') bsUI.grilles = !bsUI.grilles;
     bsRender(s);
 }
 function bsBuildLayout() {
@@ -627,6 +655,7 @@ function bsBuildLayout() {
             </div>
             <div id="bs-banner"></div>
             <div id="bs-vue"></div>
+            <div id="bs-spect" style="display:none"></div>
             <div id="bs-main">
                 <div id="bs-col-a" class="bs-col">
                     <div id="bs-head-a" class="bs-head"></div>
@@ -740,8 +769,9 @@ if (typeof window !== 'undefined') {
         if (bsUI.seenSess === sess && s.seq < bsUI.seenSeq) return;
         bsUI.seenSess = sess; bsUI.seenSeq = s.seq;
         window.bsData = data;
-        const tel = window.innerWidth < 900 && !document.documentElement.classList.contains('tele-appli');
+        const tel = (window.innerWidth < 900 || Math.min(window.innerWidth, window.innerHeight) < 600) && !document.documentElement.classList.contains('tele-appli');
         if (tel !== bsUI.tel) { bsUI.tel = tel; bsUI.sig = ''; }
+        bsUI.tele = !!(data.teles && Object.keys(data.teles).length);
         try {
             if (!window.bsTicker) window.bsTicker = setInterval(() => { bsTick(); bsHostTick(); }, 1000);
             if (bsUI.sess !== sess || !document.getElementById('bs-root')) {

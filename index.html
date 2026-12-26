@@ -1172,18 +1172,37 @@ window.rejoindreSalonFirebase = function(codeSalon, callbackMiseAJour) {
 		<!-- Options Imposteur -->
 <div id="host-settings-impostor" class="hidden space-y-1 text-xs shrink-0">
     <div class="text-[11px] text-slate-400 uppercase tracking-wide">OPTIONS L’INFILTRÉ</div>
-    <div>
+    <div id="imp-opt-tours">
         <span class="text-slate-300 text-[11px]">Tours d'indices (1-5) :</span>
         <input type="number" id="setting-impostor-rounds" min="1" max="5" value="2" oninput="updateHostSettings()" class="w-full bg-black/50 border border-cyan-500/40 text-cyan-300 px-2 py-1 text-xs mt-0.5">
     </div>
     <div>
         <span class="text-slate-300 text-[11px]">Mode de jeu :</span>
-        <select id="setting-impostor-mode" onchange="updateHostSettings()" class="w-full bg-black/50 border border-cyan-500/40 text-cyan-300 px-2 py-1 text-xs mt-0.5">
+        <select id="setting-impostor-mode" onchange="impOptionsMode(); updateHostSettings()" class="w-full bg-black/50 border border-cyan-500/40 text-cyan-300 px-2 py-1 text-xs mt-0.5">
             <option value="classique">Classique : l’Infiltré sait qui il est</option>
             <option value="incognito">🕶️ Incognito : personne ne sait qui est l’Infiltré</option>
+            <option value="espion">🕵️ Espion : tous connaissent le lieu, sauf l’Espion</option>
         </select>
     </div>
-    <div class="text-[10px] text-slate-500">Temps par indice : réglez le curseur ci-dessus (10 à 90 s).</div>
+    <div id="imp-opt-minutes" style="display:none">
+        <span class="text-slate-300 text-[11px]">Durée des questions :</span>
+        <select id="setting-impostor-minutes" onchange="updateHostSettings()" class="w-full bg-black/50 border border-cyan-500/40 text-cyan-300 px-2 py-1 text-xs mt-0.5">
+            <option value="4">4 minutes</option>
+            <option value="6" selected>6 minutes</option>
+            <option value="8">8 minutes</option>
+            <option value="10">10 minutes</option>
+        </select>
+    </div>
+    <div id="imp-opt-aide" class="text-[10px] text-slate-500">Temps par indice : réglez le curseur ci-dessus (10 à 90 s).</div>
+    <script>
+        function impOptionsMode() {
+            const esp = (document.getElementById('setting-impostor-mode') || {}).value === 'espion';
+            const t = document.getElementById('imp-opt-tours'), m = document.getElementById('imp-opt-minutes'), a = document.getElementById('imp-opt-aide');
+            if (t) t.style.display = esp ? 'none' : '';
+            if (m) m.style.display = esp ? '' : 'none';
+            if (a) a.textContent = esp ? 'Questions à voix haute, à tour de rôle. L’Espion doit deviner le lieu sans se faire repérer.' : 'Temps par indice : réglez le curseur ci-dessus (10 à 90 s).';
+        }
+    </script>
 </div>
 
                 <!-- Options Anomalies -->
@@ -2100,7 +2119,7 @@ if (mode === 'codenames') {
     		displayEl.innerText = `${Math.floor(timer / 60)}:${String(timer % 60).padStart(2, '0')} | ${s.anomalyStages || 8} sorties | ${themeNames[s.anomalyTheme] || 'Métro'}`;
     		if (catDisplayEl) { catDisplayEl.innerHTML = ''; catDisplayEl.classList.add('hidden'); }
 	    } else if (mode === 'impostor') {
-    		displayEl.innerText = `${timer}s/indice | ${s.impostorRounds || 2} tours${s.impostorMode === 'incognito' ? ' | 🕶️ Incognito' : ''}`;
+    		displayEl.innerText = s.impostorMode === 'espion' ? `🕵️ Espion | ${s.impostorMinutes || 6} min de questions` : `${timer}s/indice | ${s.impostorRounds || 2} tours${s.impostorMode === 'incognito' ? ' | 🕶️ Incognito' : ''}`;
     		if (catDisplayEl) { catDisplayEl.innerHTML = ''; catDisplayEl.classList.add('hidden'); }
             } else if (mode === 'missive') {
                 displayEl.innerText = `${timer}s/tour | ${s.msGoal || 3} sceaux pour gagner`;
@@ -2520,6 +2539,7 @@ function showScreen(id) {
 
 		const impostorRounds = document.getElementById('setting-impostor-rounds')?.value || 2;
 		const impostorMode = document.getElementById('setting-impostor-mode')?.value || 'classique';
+		const impostorMinutes = document.getElementById('setting-impostor-minutes')?.value || 6;
 
 		const anomalyStages = document.getElementById('setting-anomaly-stages')?.value || 8;
 		const anomalyTheme = document.getElementById('setting-anomaly-theme')?.value || 'metro';
@@ -2556,6 +2576,7 @@ function showScreen(id) {
 			bacChoix: bacChoix,
 			impostorRounds: impostorRounds,
 			impostorMode: impostorMode,
+			impostorMinutes: impostorMinutes,
 			anomalyStages: anomalyStages,
 			anomalyTheme: anomalyTheme,
 			manchesRounds: manchesRounds,
