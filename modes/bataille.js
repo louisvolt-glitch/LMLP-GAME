@@ -218,7 +218,7 @@ if (typeof module !== 'undefined' && module.exports) {
 
 // ============================ 2) BOUCLE DE L'HÔTE ============================
 const bsHost = { startedAt: 0, state: null, done: {} };
-const bsUI = { seenSess: '', seenSeq: 0, sess: '', sig: '', fleet: [], sel: 0, v: false, hover: null, shown: '', arme: 'tir', sv: false };
+const bsUI = { seenSess: '', seenSeq: 0, sess: '', sig: '', fleet: [], sel: 0, v: false, hover: null, shown: '', arme: 'tir', sv: false, tel: false, vue: '', vueActeur: '' };
 
 function bsEsc(v) {
     return String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -310,6 +310,18 @@ const BS_CSS = `
 .bs-myturn{animation:bsTurn .9s ease-in-out 2}
 @keyframes bsPing{0%{r:18;opacity:1}100%{r:62;opacity:0}}
 .bs-ping{animation:bsPing 1.1s ease-out infinite}
+#bs-root.bs-tel{font-size:15px;padding:8px;gap:8px;overflow-y:auto}
+.bs-tel #bs-top{padding:6px 10px}.bs-tel #bs-top .sci-font,.bs-tel #bs-log{display:none}
+.bs-tel #bs-banner{font-size:1.05em;padding:8px 10px;line-height:1.35}
+.bs-tel #bs-main{display:flex;flex-direction:column;flex:none;gap:8px}
+.bs-tel .bs-col{padding:8px}.bs-tel .bs-col.bs-cache{display:none}
+.bs-tel .bs-wrap{container-type:normal;flex:none}.bs-tel .bs-wrap svg{width:100%;height:auto;max-width:520px;margin:0 auto}
+.bs-tel .bs-panel{flex:none;padding:6px;gap:10px}.bs-tel .bs-btn{font-size:15px;padding:12px 14px}
+.bs-tel .bs-fleet{font-size:12px}
+#bs-vue{display:none;gap:6px;flex-shrink:0}.bs-tel #bs-vue.on{display:flex}
+#bs-vue button{flex:1;padding:11px 6px;border-radius:12px;border:1px solid #334155;background:#0f172a;color:#94a3b8;font-weight:800;font-size:14px}
+#bs-vue button.sel{background:#0e7490;border-color:#22d3ee;color:#fff}
+.bs-armes-tel{display:flex;gap:6px;margin-bottom:6px;width:100%}.bs-armes-tel .bs-btn{flex:1;padding:12px 4px;font-size:14px}
 @media (max-width:900px){#bs-root{overflow-y:auto}#bs-main{display:flex;flex-direction:column;flex:none}.bs-wrap{container-type:normal;flex:none}.bs-wrap svg{width:100%;height:auto;max-width:560px}.bs-panel{flex:none;padding:1em}}`;
 
 function bsColor(i) { return i === 0 ? '#22d3ee' : '#f472b6'; }
@@ -419,7 +431,10 @@ function bsNextUnplaced() {
 function bsRender(s, force) {
     const me = bsMe(), my = s.duel.indexOf(me), duelist = my >= 0;
     if (!(s.status === 'PLAYING' && s.phase === 'BATTLE' && bsActor(s) === me)) bsUI.arme = 'tir';      // l'arme choisie ne vaut que pour mon tour
-    const sig = JSON.stringify([s.seq, bsUI.fleet, bsUI.sel, bsUI.v, me, bsUI.arme, bsUI.sv]);
+    // téléphone : une seule grille à la fois (la mienne quand l'adversaire tire, la sienne quand c'est à moi)
+    const tel = bsUI.tel, acteur0 = bsActor(s);
+    if (acteur0 !== bsUI.vueActeur) { bsUI.vueActeur = acteur0; bsUI.vue = ''; }
+    const sig = JSON.stringify([s.seq, bsUI.fleet, bsUI.sel, bsUI.v, me, bsUI.arme, bsUI.sv, tel, bsUI.vue]);
     if (!force && sig === bsUI.sig) return;
     bsUI.sig = sig;
     const over = s.status === 'FINISHED';
@@ -429,6 +444,10 @@ function bsRender(s, force) {
     const li = s.duel.indexOf(left), ri = s.duel.indexOf(right);
     const placing = s.phase === 'PLACE' && duelist && !s.ready[me];
     const actor = bsActor(s);
+    const root = document.getElementById('bs-root');
+    if (root) root.classList.toggle('bs-tel', tel);
+    const unique = tel && duelist && s.phase === 'BATTLE' && !over;      // une seule grille sur téléphone
+    const vue = bsUI.vue || (actor === me ? 'b' : 'a');
 
     // ----- bandeau -----
     const banner = document.getElementById('bs-banner');
@@ -443,13 +462,32 @@ function bsRender(s, force) {
         const res = l ? `${bsEsc(l.by)} ${l.arme === 'scan' ? '📡 scanne' : (l.arme === 'salve' ? '💥 salve' : '→')} ${bsCoord(l.x, l.y)}${l.arme === 'scan' ? '' : ' : ' + (l.r === 'm' ? 'manqué' : (l.r === 'h' ? '<span style="color:#fb923c">touché !</span>' : '<span style="color:#f87171">' + BS_SHIPS[l.k].n + ' détruit !</span>'))} · ` : '';
         txt = res + (actor === me ? '<span style="color:#6ee7b7">' + (bsUI.arme === 'scan' ? 'Scanner armé : touchez le centre de la zone 3 × 3 à sonder.' : (bsUI.arme === 'salve' ? 'Salve armée : touchez la case centrale des trois tirs.' : 'À vous de tirer : visez une case du secteur ennemi.')) + '</span>' : `Au tour de ${bsEsc(actor)}.`);
     }
+    if (tel && duelist && !over) {
+        const l = s.last;
+        if (s.phase === 'PLACE') txt = placing ? '🛠️ Place tes 5 vaisseaux' : '✅ Prêt ! En attente de ' + bsEsc(bsOther(s, me));
+        else {
+            const res = l && l.arme !== 'scan' ? (l.r === 'm' ? '💨 Manqué' : (l.r === 'h' ? '<span style="color:#fb923c">💥 Touché !</span>' : '<span style="color:#f87171">☠️ ' + BS_SHIPS[l.k].n + ' détruit !</span>')) + ' <span style="color:#94a3b8;font-size:.8em">(' + (l.by === me ? 'ton tir' : bsEsc(l.by)) + ' ' + bsCoord(l.x, l.y) + ')</span><br>' : '';
+            txt = res + (actor === me ? '<span style="color:#6ee7b7">🎯 À toi de tirer !</span>' : '⏳ ' + bsEsc(actor) + ' vise ta flotte…');
+        }
+    }
     banner.innerHTML = txt; banner.style.color = bcol;
+    const vueEl = document.getElementById('bs-vue');
+    if (vueEl) {
+        vueEl.classList.toggle('on', unique);
+        if (unique) {
+            const perdus = bsSunk(s.fleet[me], s.shots[bsOther(s, me)]).filter(Boolean).length;
+            const detruits = bsSunk(s.fleet[bsOther(s, me)], s.shots[me]).filter(Boolean).length;
+            vueEl.innerHTML = `<button data-act="vue" data-k="b" class="${vue === 'b' ? 'sel' : ''}">🎯 Ennemi · ${detruits}/5 ☠️</button><button data-act="vue" data-k="a" class="${vue === 'a' ? 'sel' : ''}">🛡️ Ma flotte · ${perdus}/5 perdus</button>`;
+        }
+    }
 
     // ----- colonne gauche -----
     const colA = document.getElementById('bs-col-a'), colB = document.getElementById('bs-col-b');
     colA.style.setProperty('--bs-acc', bsColor(li)); colB.style.setProperty('--bs-acc', bsColor(ri));
     colA.classList.toggle('bs-col-on', !over && s.phase === 'BATTLE' && actor === right);      // la flotte visée est celle de gauche quand « right » tire
     colB.classList.toggle('bs-col-on', !over && s.phase === 'BATTLE' && actor === left);
+    colA.classList.toggle('bs-cache', unique && vue !== 'a');
+    colB.classList.toggle('bs-cache', unique && vue !== 'b');
     const head = (name, sub) => `${bsAvatarHtml(name)}<div style="min-width:0"><div style="font-weight:900;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${bsEsc(name)}${name === me ? ' <span style="font-size:.6em;color:#94a3b8">VOUS</span>' : ''}</div><div style="font-size:.72em;color:#94a3b8">${sub}</div></div>`;
     const shotsOnLeft = s.shots[right], shotsOnRight = s.shots[left];
     const sunkLeft = bsSunk(s.fleet[left], shotsOnLeft), sunkRight = bsSunk(s.fleet[right], shotsOnRight);
@@ -472,10 +510,18 @@ function bsRender(s, force) {
     const wrapB = document.getElementById('bs-wrap-b'), panel = document.getElementById('bs-panel');
     const showPanel = s.phase === 'PLACE' && duelist;
     wrapB.style.display = showPanel ? 'none' : '';
+    document.getElementById('bs-head-b').style.display = showPanel && tel ? 'none' : '';
     panel.style.display = showPanel ? '' : 'none';
     if (showPanel) {
         const all = bsUI.fleet.length === BS_SHIPS.length;
-        panel.innerHTML = placing ? `
+        panel.innerHTML = placing && tel ? `
+            <div style="font-size:.9em;color:#cbd5e1;line-height:1.45">Choisis un vaisseau sous ta grille, puis touche une case. Touche un vaisseau posé pour le reprendre.</div>
+            <div style="display:flex;gap:6px">
+                <button class="bs-btn" style="flex:1" data-act="rotate">🔄 ${bsUI.v ? 'Vertical' : 'Horizontal'}</button>
+                <button class="bs-btn" style="flex:1" data-act="random">🎲 Au hasard</button>
+            </div>
+            <button class="bs-btn bs-btn-go" data-act="ready" ${all ? '' : 'disabled'} style="font-size:1.05em;padding:14px">${all ? '✅ Valider ma flotte' : `Encore ${BS_SHIPS.length - bsUI.fleet.length} vaisseau${BS_SHIPS.length - bsUI.fleet.length > 1 ? 'x' : ''} à placer`}</button>`
+            : placing ? `
             <div style="font-weight:900;font-size:1.15em;color:#fde68a">🛠️ Déploiement de la flotte</div>
             <div style="font-size:.85em;color:#cbd5e1;line-height:1.5">1. Choisissez un vaisseau dans la liste sous votre secteur.<br>2. Touchez une case pour le poser (l'aperçu vert indique un emplacement libre).<br>3. Touchez un vaisseau déjà posé pour le reprendre.<br>Les vaisseaux ne peuvent pas se chevaucher. L'adversaire ne voit pas votre secteur.</div>
             <div style="display:flex;flex-wrap:wrap;gap:.5em">
@@ -497,7 +543,7 @@ function bsRender(s, force) {
     if (!showPanel && duelist && s.phase === 'BATTLE' && !over) {
         const a = s.arme[me] || { scan: 0, salve: 0 }, mon = actor === me;
         const btn = (k, txt, reste) => `<button class="bs-btn" data-act="arme" data-k="${k}" ${mon && (k === 'tir' || reste > 0) ? '' : 'disabled'} style="${bsUI.arme === k && mon ? 'background:#0e7490;border-color:#22d3ee' : ''}">${txt}</button>`;
-        armes = `<div style="display:flex;flex-wrap:wrap;gap:.4em;align-items:center;margin-bottom:.45em;font-size:.9em">
+        armes = tel ? (mon ? `<div class="bs-armes-tel">${btn('tir', '🎯 Tir', 1)}${btn('scan', '📡 Scan (' + a.scan + ')', a.scan)}${btn('salve', '💥 Salve (' + a.salve + ')', a.salve)}${bsUI.arme === 'salve' ? `<button class="bs-btn" data-act="armesens">${bsUI.sv ? '↕' : '↔'}</button>` : ''}</div>` : '') : `<div style="display:flex;flex-wrap:wrap;gap:.4em;align-items:center;margin-bottom:.45em;font-size:.9em">
             ${btn('tir', '🎯 Tir simple', 1)}${btn('scan', '📡 Scanner 3×3 (' + a.scan + ')', a.scan)}${btn('salve', '💥 Salve ×3 (' + a.salve + ')', a.salve)}
             ${bsUI.arme === 'salve' && mon ? `<button class="bs-btn" data-act="armesens">${bsUI.sv ? '↕ verticale' : '↔ horizontale'}</button>` : ''}
         </div>`;
@@ -563,6 +609,7 @@ function bsOnAct(d) {
     else if (d.act === 'edit') { bsSend({ t: 'edit' }); return; }
     else if (d.act === 'arme') bsUI.arme = d.k;
     else if (d.act === 'armesens') bsUI.sv = !bsUI.sv;
+    else if (d.act === 'vue') bsUI.vue = d.k;
     bsRender(s);
 }
 function bsBuildLayout() {
@@ -579,6 +626,7 @@ function bsBuildLayout() {
                 <span id="bs-timer" style="font-family:monospace;font-weight:bold;color:#fbbf24;white-space:nowrap"></span>
             </div>
             <div id="bs-banner"></div>
+            <div id="bs-vue"></div>
             <div id="bs-main">
                 <div id="bs-col-a" class="bs-col">
                     <div id="bs-head-a" class="bs-head"></div>
@@ -618,6 +666,7 @@ function bsBuildLayout() {
     };
     if (!window.bsKeyBound) {
         window.bsKeyBound = true;
+        window.addEventListener('resize', () => { if (window.bsData && document.getElementById('bs-root')) window.renderBatailleScreen(window.bsData); });
         document.addEventListener('keydown', e => {
             if ((e.key === 'r' || e.key === 'R') && document.getElementById('bs-root') && document.getElementById('bs-root').offsetParent !== null) {
                 const s = bsCurrent();
@@ -691,6 +740,8 @@ if (typeof window !== 'undefined') {
         if (bsUI.seenSess === sess && s.seq < bsUI.seenSeq) return;
         bsUI.seenSess = sess; bsUI.seenSeq = s.seq;
         window.bsData = data;
+        const tel = window.innerWidth < 900 && !document.documentElement.classList.contains('tele-appli');
+        if (tel !== bsUI.tel) { bsUI.tel = tel; bsUI.sig = ''; }
         try {
             if (!window.bsTicker) window.bsTicker = setInterval(() => { bsTick(); bsHostTick(); }, 1000);
             if (bsUI.sess !== sess || !document.getElementById('bs-root')) {

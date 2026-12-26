@@ -787,7 +787,7 @@ if (typeof module !== 'undefined' && module.exports) {
 
 // ============================ 3) BOUCLE DE L'HÔTE ============================
 const magHost = { startedAt: 0, state: null, done: {} };
-const magUI = { seenSess: '', seenSeq: 0, sess: '', sel: -1, sig: '', trOpen: false, tr: null, bid: '', bk: false, lastRoll: -1, shown: '' };
+const magUI = { seenSess: '', seenSeq: 0, sess: '', sel: -1, sig: '', trOpen: false, tr: null, bid: '', bk: false, lastRoll: -1, shown: '', tel: false, tele: false, plateau: false };
 
 function magEsc(v) {
     return String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -2145,13 +2145,63 @@ function magRenderSide(s) {
     if (!document.getElementById('mag-root')) return;
     const me = magMe();
     const put = (id, html) => { const el = document.getElementById(id); if (el) el.innerHTML = html; };
-    put('mag-actions', magActionHtml(s, me));
+    put('mag-actions', magUI.tel ? '' : magActionHtml(s, me));      // sur téléphone, les boutons sont dans le panneau simplifié
     put('mag-players', magPlayersHtml(s, me));
     put('mag-detail', magDetailHtml(s));
     const dbox = document.getElementById('mag-detail-sec');
     if (dbox) dbox.style.display = MAG_SPACES[magUI.sel] ? '' : 'none';
     magRenderProps(s);
     put('mag-log', magLogHtml(s));
+}
+// ---------- Écran simplifié pour téléphone : mon argent, ce qui se passe, un bouton à la fois ----------
+function magCaseTel(s, sp) {
+    const c = MAG_SPACES[sp];
+    if (!c) return '';
+    const o = magOwn(s, sp);
+    const loyer = c.t === 'prop' ? 'Loyer : ' + magRentTable(sp)[o ? (o.h || 0) : 0] + ' cr' : (c.t === 'portal' ? 'Loyer : 25 à 200 cr' : (c.t === 'net' ? 'Loyer : 4 × les dés' : ''));
+    return `<div class="mgt-case" style="--fc:${c.f ? MAG_FAMILIES[c.f].color : '#64748b'}">
+        <div class="mgt-case-n">${magEsc(c.n)}</div>
+        <div class="mgt-case-i">${c.p ? '<b>' + c.p + ' cr</b>' : ''}${loyer ? ' · ' + loyer : ''}${o ? ' · à <b style="color:' + magColor(s, o.o) + '">' + magEsc(o.o) + '</b>' : ''}</div></div>`;
+}
+function magRenderTel(s) {
+    const el = document.getElementById('mag-tel');
+    if (!el) return;
+    const me = magMe(), p = s.players[me], cur = s.order[s.turn], monTour = magActor(s) === me;
+    let html = '';
+    if (p) html += `<div class="mgt-moi">${magAvatarHtml(s, me, 52)}<div style="min-width:0;flex:1">
+            <div style="font-weight:800;color:#f8fafc;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${magEsc(me)}${p.jail > 0 ? ' 🧪' : ''}${p.cards > 0 ? ' 🎫' : ''}</div>
+            <div class="mgt-cash" style="color:${p.out ? '#f87171' : '#6ee7b7'}">${p.out ? 'Faillite' : p.cash + ' cr'}</div>
+            <div style="font-size:12px;color:#94a3b8">📍 ${magEsc((MAG_SPACES[p.pos] || {}).n || '')}</div></div>
+            <button data-act="props" data-n="${magEsc(me)}" class="mgt-mini">🏠 ${magOwned(s, me).length}<br><span>propriétés</span></button></div>`;
+    // ce qui se passe
+    const dernier = s.log.length ? s.log[s.log.length - 1] : '';
+    const libre = monTour && !s.auction && !s.debts.length;
+    const titre = libre && (s.phase === 'ROLL' || (s.phase === 'END' && s.again)) ? (p && p.jail > 0 ? '🧪 Tu es en Quarantaine' : '🎲 C\'est ton tour !')
+        : libre && s.phase === 'BUY' ? '🪐 Acheter cette case ?' : libre && s.phase === 'CARD' ? '🃏 Tu as tiré une carte'
+        : libre && s.phase === 'END' ? '✅ Gère tes biens ou termine ton tour' : magPhaseText(s);
+    html += `<div class="mgt-statut ${monTour ? 'on' : ''}">
+        <div class="mgt-des">${magDie(s.dice[0])}${magDie(s.dice[1])}</div>
+        <div style="min-width:0;flex:1"><div class="mgt-titre">${magEsc(titre)}</div><div class="mgt-log">${magEsc(dernier)}</div></div></div>`;
+    // carte tirée : son texte, en clair
+    const c = s.card;
+    if (c && c.p) {
+        const cc = MAG_CARDS[c.d] && MAG_CARDS[c.d][c.i];
+        html += `<div class="mgt-carte"><div class="mgt-carte-h">🃏 ${MAG_DECK_NAMES[c.d]} · ${magEsc(c.by)}</div><div>${magEsc(cc ? cc.txt : '')}</div></div>`;
+    }
+    // la case à acheter ou mise aux enchères
+    const sp = s.auction ? s.auction.sp : (s.phase === 'BUY' ? s.buy : -1);
+    if (sp >= 0) html += magCaseTel(s, sp);
+    // le ou les boutons
+    html += `<div class="mgt-act">${magActionHtml(s, me)}</div>`;
+    // les autres joueurs, en une ligne chacun
+    html += `<div class="mgt-joueurs">${s.order.map(n => {
+        const q = s.players[n], col = magColor(s, n);
+        return `<button data-act="props" data-n="${magEsc(n)}" class="mgt-j ${n === cur && !q.out ? 'on' : ''}" style="--pc:${col};${q.out ? 'opacity:.4' : ''}">
+            <i style="background:${col}"></i><span class="nm">${magEsc(n)}${n === me ? ' (toi)' : ''}</span><span class="cr">${q.out ? 'faillite' : q.cash + ' cr'}</span><span class="nb">🏠${magOwned(s, n).length}</span></button>`; }).join('')}</div>`;
+    html += magUI.tele
+        ? `<div class="mgt-tele">📺 Le plateau est affiché sur la télé</div>`
+        : `<button data-act="plateau" class="mgt-plateau">${magUI.plateau ? '✕ Cacher le plateau' : '🗺️ Voir le plateau'}</button>`;
+    el.innerHTML = html;
 }
 // Adapte la taille des panneaux et du centre du plateau à la taille de la fenêtre
 function magFit() {
@@ -2172,9 +2222,12 @@ function magRender(s, force) {
     if (s.order[s.turn] !== magMe() && !magUI.trCounter) magUI.trOpen = false;
     if (!s.auction) magUI.bid = '';
     const tr = magUI.tr || {};
-    const sig = JSON.stringify([s.seq, s.order.map(n => magPionDe(s, n)).join(), magUI.props, magUI.sel, magUI.trOpen, magUI.trCounter, tr.to, tr.give, tr.get, tr.gk, tr.rk, magUI.bk, magMe()]);
+    const sig = JSON.stringify([s.seq, s.order.map(n => magPionDe(s, n)).join(), magUI.props, magUI.sel, magUI.trOpen, magUI.trCounter, tr.to, tr.give, tr.get, tr.gk, tr.rk, magUI.bk, magMe(), magUI.tel, magUI.tele, magUI.plateau]);
     if (!force && sig === magUI.sig) return;
     magUI.sig = sig;
+    const root = document.getElementById('mag-root');
+    if (root) { root.classList.toggle('mag-tel', magUI.tel); root.classList.toggle('mag-voir', magUI.tel && magUI.plateau && !magUI.tele); }
+    if (magUI.tel) magRenderTel(s);
     magSounds(s);
     magRenderDyn(s);
     magRenderEvent(s);
@@ -2215,6 +2268,7 @@ function magOnAct(d) {
     if (act === 'sel') magUI.sel = magUI.sel === sp ? -1 : sp;
     else if (act === 'props') magUI.props = magUI.props === d.n ? '' : String(d.n || '');
     else if (act === 'propsclose') magUI.props = '';
+    else if (act === 'plateau') magUI.plateau = !magUI.plateau;
     else if (act === 'bkask') magUI.bk = true;
     else if (act === 'bkno') magUI.bk = false;
     else if (act === 'tropen') { magUI.trOpen = true; magUI.trCounter = false; magUI.tr = null; }
@@ -2353,6 +2407,62 @@ const MAG_CSS = `
 .mag-face-text{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:space-evenly;text-align:center;padding:7cqw;box-sizing:border-box;font-family:Arial,sans-serif}
 @keyframes magFlip{0%{transform:translateY(60%) scale(.25) rotateY(180deg)}55%{transform:translateY(0) scale(1.04) rotateY(180deg)}100%{transform:translateY(0) scale(1) rotateY(0)}}
 .mag-flip{animation:magFlip 1.1s cubic-bezier(.2,.7,.2,1) both}
+/* télé : pas de colonne de droite (actions, journal) ; le plateau prend la place */
+body.tv-direct #mag-main{grid-template-columns:var(--mag-side) minmax(0,1fr)}
+body.tv-direct #mag-col-right{display:none}
+body.tv-direct #mag-top{display:none}
+body.tv-direct #mag-col-left .mag-sec-h button{display:none}
+body.tv-direct .mag-pile{width:12.5%;bottom:1%}
+body.tv-direct #mag-pile-b{left:-15% !important}
+body.tv-direct #mag-pile-a{right:-15% !important}
+body.tv-direct .mag-pile-label{font-size:10px;margin-bottom:12px}
+body.tv-direct #mag-root{padding:12px}
+#mag-tel{display:none}
+#mag-root.mag-tel{overflow-y:auto;gap:8px;padding:8px}
+#mag-root.mag-tel #mag-tel{display:flex;flex-direction:column;gap:9px;flex-shrink:0;color:#e2e8f0}
+#mag-root.mag-tel #mag-main{display:none}#mag-root.mag-tel.mag-voir #mag-main{display:flex}
+#mag-root.mag-tel #mag-top .sci-font{display:none}
+.mgt-moi{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:14px;border:1px solid rgba(34,211,238,.4);background:rgba(9,20,36,.94)}
+.mgt-cash{font-family:monospace;font-weight:900;font-size:28px;line-height:1.1}
+.mgt-mini{flex-shrink:0;padding:8px 10px;border-radius:12px;border:1px solid #475569;background:#1e293b;color:#f1f5f9;font-weight:900;font-size:18px;line-height:1.1;font-family:inherit}
+.mgt-mini span{font-size:10px;font-weight:600;color:#94a3b8}
+.mgt-statut{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:14px;border:1px solid rgba(148,163,184,.3);background:rgba(15,23,42,.85)}
+.mgt-statut.on{border-color:#34d399;box-shadow:0 0 18px -4px #34d399}
+.mgt-des{display:flex;gap:4px;flex-shrink:0}.mgt-des svg{width:34px !important;height:34px !important}
+.mgt-titre{font-weight:900;font-size:16px;color:#f8fafc;line-height:1.25}.mgt-statut.on .mgt-titre{color:#6ee7b7}
+.mgt-log{font-size:12px;color:#94a3b8;margin-top:3px;line-height:1.35}
+.mgt-carte{padding:10px 12px;border-radius:14px;border:1px solid #fbbf24;background:rgba(120,53,15,.3);font-size:14px;line-height:1.4}
+.mgt-carte-h{font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#fcd34d;margin-bottom:4px}
+.mgt-case{padding:10px 12px 10px 16px;border-radius:14px;border:1px solid rgba(148,163,184,.3);border-left:6px solid var(--fc);background:rgba(15,23,42,.9)}
+.mgt-case-n{font-weight:900;font-size:17px;color:#fff}.mgt-case-i{font-size:13px;color:#cbd5e1;margin-top:2px}.mgt-case-i b{color:#fcd34d}
+.mgt-act{display:flex;flex-direction:column;gap:8px}
+.mgt-act>div{padding:12px !important;border-radius:14px !important;border:1px solid rgba(52,211,153,.45);background:rgba(15,23,42,.88);display:flex;flex-direction:column;gap:9px}
+.mgt-act>div>*+*{margin-top:0 !important}
+.mgt-act .flex{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.mgt-act .space-y-2>.text-sm.font-black:first-child:not(.text-red-300){display:none}
+.mgt-act button{border:1px solid #475569;background:#1e293b;color:#f1f5f9;font-weight:800;font-family:inherit;cursor:pointer}
+.mgt-act button:disabled{opacity:.4}
+.mgt-act button[class*="bg-emerald"]{background:#059669;border-color:#34d399;color:#fff}
+.mgt-act button[class*="bg-indigo"]{background:#4f46e5;border-color:#818cf8;color:#fff}
+.mgt-act button[class*="bg-red"]{background:#b91c1c;border-color:#f87171;color:#fff}
+.mgt-act button[class*="bg-amber"]{background:#f59e0b;border-color:#fbbf24;color:#000}
+.mgt-act .text-emerald-300{color:#6ee7b7}.mgt-act .text-amber-300{color:#fcd34d}.mgt-act .text-amber-200{color:#fde68a}.mgt-act .text-red-300{color:#fca5a5}
+.mgt-act .text-slate-200{color:#e2e8f0}.mgt-act .text-slate-300{color:#cbd5e1}.mgt-act .text-slate-400{color:#94a3b8}.mgt-act .text-white{color:#fff}
+.mgt-act .font-black{font-weight:900}.mgt-act .uppercase{text-transform:uppercase}.mgt-act .font-mono{font-family:monospace}
+.mgt-act input{background:#020617;border:1px solid #475569;border-radius:10px;color:#fff}
+#mag-root.mag-tel #mag-actions-sec,#mag-root.mag-tel #mag-log-sec,#mag-root.mag-tel #mag-col-left{display:none}
+.mgt-act .mag-hint{display:none}
+.mgt-act>div:has(>.text-sm.text-slate-200:only-child){display:none}
+.mgt-act button{font-size:15px !important;padding:12px 14px !important;border-radius:12px !important;flex:1 1 auto}
+.mgt-act .text-sm{font-size:16px !important}.mgt-act .text-xs,.mgt-act .text-\\[11px\\]{font-size:13px !important}
+.mgt-act input{font-size:16px !important;padding:10px !important;width:110px !important}
+.mgt-joueurs{display:flex;flex-direction:column;gap:5px}
+.mgt-j{display:flex;align-items:center;gap:8px;padding:8px 11px;border-radius:11px;border:1px solid rgba(148,163,184,.2);background:rgba(15,23,42,.6);color:#e2e8f0;font-family:inherit;font-size:14px;text-align:left}
+.mgt-j.on{border-color:var(--pc);box-shadow:0 0 10px -3px var(--pc)}
+.mgt-j i{width:11px;height:11px;border-radius:50%;flex-shrink:0}.mgt-j .nm{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:700}
+.mgt-j .cr{font-family:monospace;font-weight:800;color:#6ee7b7}.mgt-j .nb{font-size:12px;color:#94a3b8;width:38px;text-align:right}
+.mgt-plateau{padding:12px;border-radius:12px;border:1px solid #334155;background:#0f172a;color:#cbd5e1;font-weight:800;font-size:14px;font-family:inherit}
+.mgt-tele{text-align:center;font-size:13px;color:#94a3b8;padding:6px}
 @media (max-width:1100px){
  #mag-root{overflow-y:auto}
  #mag-top{padding:6px 10px}
@@ -2377,6 +2487,7 @@ function magBuildLayout() {
                 <span class="sci-font" style="font-weight:800;letter-spacing:.2em;color:#a5b4fc;font-size:15px">🪐 MAGNAT GALACTIQUE</span>
                 <span id="mag-top-timer" style="font-family:monospace;font-weight:bold;color:#fbbf24;font-size:15px"></span>
             </div>
+            <div id="mag-tel"></div>
             <div id="mag-main">
                 <div id="mag-col-left" class="mag-col"><div class="mag-zoom mag-col" style="flex:1">
                     ${sec('👥 Joueurs', 'mag-players', '#22d3ee', true, '<button onclick="magOuvrirPions()" class="mag-mini" style="padding:1px 8px">🎭 Mon pion</button>')}
@@ -2466,6 +2577,10 @@ if (typeof window !== 'undefined') {
         if (magUI.seenSess === sess && s.seq < magUI.seenSeq) return;
         magUI.seenSess = sess; magUI.seenSeq = s.seq;
         window.magData = data;
+        // téléphone : écran simplifié (le plateau reste accessible, ou affiché sur la télé)
+        const tel = window.innerWidth < 900 && !document.documentElement.classList.contains('tele-appli');
+        const tele = !!(data.teles && Object.keys(data.teles).length);
+        if (tel !== magUI.tel || tele !== magUI.tele) { magUI.tel = tel; magUI.tele = tele; magUI.sig = ''; }
         magPionMemoire(data);
         try { magShow(data, s, sess); }
         finally { if (window.isHost) magHostProcess(data); }      // l'arbitrage se fait APRÈS l'affichage

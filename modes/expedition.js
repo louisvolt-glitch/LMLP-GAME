@@ -612,6 +612,23 @@ function exStyle() {
     .ex-gauche,.ex-droite{display:contents}
     .ex-bas{display:contents}
     .ex-vue{order:1}#ex-zone-action{order:2}.ex-cartes{order:3}.ex-bande{order:4}.ex-moi{order:5}
+    #ex-tel{display:none}
+    .ex-tel #ex-tel{display:flex;flex-direction:column;gap:8px;order:2}.ex-tel #ex-zone-action{order:3}
+    .ex-tel .ex-effet,.ex-tel .ex-dangers,.ex-tel .ex-cartes,.ex-tel .ex-bande,.ex-tel .ex-moi,.ex-tel .ex-titre{display:none!important}
+    .ex-tel .ex-barre{gap:8px;padding:7px 10px}.ex-tel .ex-sous{font-size:14px;font-weight:800;color:#e2e8f0}.ex-tel .ex-risque{min-width:110px}
+    .ex-tel .ex-vue{height:clamp(190px,34vh,340px)}
+    .ex-tel.ex-tele .ex-vue{display:none}
+    .ex-tel .ex-btn{min-height:92px;font-size:19px}.ex-tel .ex-btn small{font-size:13px}
+    .ext-sac{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 14px;border-radius:14px;background:linear-gradient(90deg,rgba(8,47,73,.8),rgba(15,23,42,.85));border:1px solid rgba(34,211,238,.45)}
+    .ext-sac .g{font:900 26px ui-monospace,monospace;color:#67e8f9;line-height:1.1}.ext-sac .l{font-size:11px;font-weight:800;letter-spacing:.12em;color:#94a3b8;text-transform:uppercase}
+    .ext-sac .c{text-align:right;font:800 15px ui-monospace,monospace;color:#fcd34d}
+    .ext-regle{display:flex;gap:9px;align-items:center;padding:9px 12px;border-radius:12px;background:rgba(46,16,101,.45);border:1px solid rgba(167,139,250,.45);font-size:13px;color:#ddd6fe;line-height:1.35}
+    .ext-regle .i{font-size:22px}.ext-regle b{color:#fff}
+    .ext-obj{display:flex;gap:6px;flex-wrap:wrap;align-items:center}.ext-obj .ex-obj{position:static;width:auto;height:auto;min-width:52px;padding:8px 10px;font-size:22px}
+    .ext-eq{display:flex;flex-wrap:wrap;gap:5px}
+    .ext-eq span{display:flex;align-items:center;gap:5px;padding:4px 9px;border-radius:999px;background:rgba(15,23,42,.8);border:1px solid #334155;font-size:12px}
+    .ext-eq span.out{opacity:.55}
+    .ext-tele{text-align:center;font-size:12px;color:#94a3b8}
     #ex-root.ex-pc{overflow:hidden}
     .ex-pc .ex-corps{flex:1;min-height:0;display:flex;flex-direction:row;gap:12px}
     .ex-pc .ex-gauche,.ex-pc .ex-droite{display:flex;flex-direction:column;gap:10px;min-height:0;min-width:0}
@@ -886,6 +903,7 @@ function exConstruire(g) {
                 </div>
             </div>
             <div class="ex-droite">
+                <div id="ex-tel"></div>
                 <div class="ex-cartes" id="ex-cartes"></div>
                 <div class="ex-bande"><div class="ex-couloir" id="ex-couloir"></div></div>
                 <div class="ex-bas">
@@ -1107,7 +1125,7 @@ function exMaj(data, g, force) {
     // ---- moi : coffre, objets, scanner
     const mo = document.getElementById('ex-moi');
     if (mo) {
-        if (joueurs.indexOf(me) < 0) exHTML(mo, '');
+        if (joueurs.indexOf(me) < 0) { exHTML(mo, ''); exC.telMoi = null; }
         else {
             const o = objets[me] || {}, choixOk = E.phase === 'CHOIX' && dedans.indexOf(me) >= 0, cleScan = g.expe + ':' + exArr(g.chemin).length;
             const scan = exC.scan && exC.scan.cle === cleScan ? exC.scan : null, arme = !!(g.grappin || {})[me];
@@ -1118,14 +1136,41 @@ function exMaj(data, g, force) {
                 o.drone > 0 ? `<button class="ex-obj${choixOk && !g.drone ? ' actif' : ''}" ${choixOk && !g.drone ? '' : 'disabled'} onclick="exDrone()" title="${EX_OBJETS.drone.n} : ${EX_OBJETS.drone.d}">🛸<small>×${o.drone}</small></button>` : '']
                 .concat(['extincteur', 'scellant', 'combinaison', 'leurre', 'bouclier', 'foreuse', 'lunette'].map(k => o[k] > 0 ? `<span class="ex-obj passif" title="${EX_OBJETS[k].n} : ${EX_OBJETS[k].d}">${EX_OBJETS[k].i}<small>×${o[k]}</small></span>` : '')).join('');
             const txt = `<b>🔒 Mon coffre : ${E.coffre[me] || 0} 💎${(g.reliques || {})[me] ? ' · 🗿×' + g.reliques[me] : ''}</b>${arme ? '<span style="color:#fda4af">🪝 Grappin armé : continuez pour voler celui qui rentre.</span>' : (g.balise || {})[me] ? '<span style="color:#fda4af">📍 Balise armée : vous rentrez et raflez le sol.</span>' : boutons ? 'Vos objets sont sur votre carte : cliquez pour les utiliser, survolez pour l’aide.' : 'Les coffres des autres restent secrets.'}${scan ? `<div class="ex-scan" style="color:${scan.ok ? '#86efac' : '#fca5a5'}">📡 ${exEsc(scan.txt)}</div>` : ''}`;
+            exC.telMoi = { boutons: boutons, scan: scan, arme: arme, balise: !!(g.balise || {})[me] };
             const h = `<div id="ex-mon-objet"></div><div class="txt">${txt}</div>`;
             // le modèle 3D du sac/coffre est dans #ex-mon-objet : on ne reconstruit que le texte et les objets
             if (!document.getElementById('ex-mon-objet') || !mo.contains(document.getElementById('ex-mon-objet'))) { mo.innerHTML = h; mo._h = ''; exC.moiNom = ''; if (exC.moi) { try { exC.moi.detruire(); } catch (e) {} exC.moi = null; } }
             exHTML(mo.querySelector('.txt'), txt);
         }
     }
+    exTelMaj(data, g, E, me);
     exMediasMaj(g, E, clePhase, nouvellePhase);
     exC.clePhase = clePhase;
+}
+// ---- téléphone : mon sac, la règle de l'épave en une phrase, qui est encore à bord ; les gros boutons restent dessous
+function exTelMaj(data, g, E, me) {
+    const root = document.getElementById('ex-root'), el = document.getElementById('ex-tel');
+    if (!root || !el) return;
+    const tel = window.innerWidth < 900 && !document.documentElement.classList.contains('tele-appli');
+    const tele = !!(data && data.teles && Object.keys(data.teles).length);
+    root.classList.toggle('ex-tel', tel); root.classList.toggle('ex-tele', tel && tele);
+    if (!tel) { exHTML(el, ''); return; }
+    const joueurs = exArr(g.joueurs), dedans = E.dedans, ch = g.choix || {}, Ef = exEffet(g), joueur = joueurs.indexOf(me) >= 0;
+    const aBord = dedans.indexOf(me) >= 0, M = exC.telMoi || {};
+    let h = '';
+    if (joueur) h += `<div class="ext-sac"><div><div class="l">${aBord ? '🎒 Mon sac (en jeu)' : '🚀 À l’abri au vaisseau'}</div><div class="g">${aBord ? (E.sac[me] || 0) + ' 💎' : '—'}</div></div>
+        <div class="c"><div class="l">🔒 Coffre</div>${E.coffre[me] || 0} 💎${(g.reliques || {})[me] ? ' · 🗿×' + g.reliques[me] : ''}</div></div>`;
+    if (Ef.t) h += `<div class="ext-regle"><span class="i">${Ef.i}</span><span><b>${exEsc(Ef.t)}</b> : ${exEsc(Ef.d)}</span></div>`;
+    if (joueur && M.boutons) h += `<div class="ext-obj">${M.boutons}</div>`;
+    if (M.arme) h += `<div class="ext-regle" style="border-color:#fb7185;background:rgba(76,5,25,.45)">🪝 Grappin armé : continue pour voler celui qui rentre.</div>`;
+    else if (M.balise) h += `<div class="ext-regle" style="border-color:#fb7185;background:rgba(76,5,25,.45)">📍 Balise armée : tu rentres et rafles le sol.</div>`;
+    if (M.scan) h += `<div class="ext-regle" style="color:${M.scan.ok ? '#86efac' : '#fca5a5'}">📡 ${exEsc(M.scan.txt)}</div>`;
+    h += `<div class="ext-eq">${joueurs.map(n => {
+        const dd = dedans.indexOf(n) >= 0;
+        const etat = !dd ? '🚀' : E.phase === 'CHOIX' ? (n === me ? (ch[n] ? '✅' : '⏳') : E.silence ? '❔' : ch[n] ? '✅' : '⏳') : '🎒';
+        return `<span class="${dd ? '' : 'out'}">${etat} ${exEsc(n)}${n === me ? ' (toi)' : ''}</span>`; }).join('')}</div>`;
+    if (tele) h += `<div class="ext-tele">📺 Les salles s’affichent sur la télé</div>`;
+    exHTML(el, h);
 }
 // ---- aide au survol : tout élément portant data-aide (objets 3D, vitrine, salles) affiche son utilité
 function exAideObjet(o) { const O = EX_OBJETS[o] || {}; return exEsc(`<b>${O.i || ''} ${exEsc(O.n || '')}</b><br>${exEsc(O.d || '')}`); }
